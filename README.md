@@ -8,7 +8,7 @@
 
 | 目录 | 说明 |
 |---|---|
-| `LiveCaptions-Translator-master/` | Windows 桌面端（WPF / .NET 8） |
+| `now/` | Windows 桌面端（WPF / .NET 8） |
 | `android/` | Android 端（Kotlin / sherpa-onnx） |
 | `tests/` | .NET 单元测试（xUnit） |
 
@@ -35,15 +35,15 @@
 
 ```bash
 # 构建
-dotnet publish LiveCaptions-Translator-master/LiveCaptionsTranslator.csproj -c Release -r win-x64 --self-contained false
+dotnet publish now/LiveCaptionsTranslator.csproj -c Release -r win-x64 --self-contained false
 
 # 运行
-LiveCaptions-Translator-master/bin/Release/net8.0-windows/win-x64/publish/Now.exe
+now/bin/Release/net8.0-windows/win-x64/publish/Now.exe
 ```
 
 启动即用，无需任何配置。识别模型首次运行会自动下载（约 200MB），之后完全离线。
 
-详细说明见 [`LiveCaptions-Translator-master/NOW-使用说明.md`](LiveCaptions-Translator-master/NOW-使用说明.md)。
+详细说明见 [`now/NOW-使用说明.md`](now/NOW-使用说明.md)。
 
 ## 测试
 
@@ -53,4 +53,4 @@ dotnet test tests/LiveCaptionsTranslator.Tests/LiveCaptionsTranslator.Tests.cspr
 
 ## 许可
 
-Apache-2.0，详见 [`LiveCaptions-Translator-master/LICENSE`](LiveCaptions-Translator-master/LICENSE)。
+Apache-2.0，详见 [`now/LICENSE`](now/LICENSE)。

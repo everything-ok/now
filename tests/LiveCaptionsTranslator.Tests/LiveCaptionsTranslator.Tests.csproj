@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -18,17 +18,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\CodeDetector.cs" Link="CodeDetector.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\CaptureAggregator.cs" Link="CaptureAggregator.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\TextUtil.cs" Link="TextUtil.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\RegexPatterns.cs" Link="RegexPatterns.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\StyleEnums.cs" Link="StyleEnums.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\TextSanitizer.cs" Link="TextSanitizer.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\LanguageDetector.cs" Link="LanguageDetector.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\LocalApiServer.cs" Link="LocalApiServer.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\ClipboardWatcher.cs" Link="ClipboardWatcher.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\utils\SelectionReader.cs" Link="SelectionReader.cs" />
-    <Compile Include="..\..\LiveCaptions-Translator-master\src\models\SentenceExtractor.cs" Link="SentenceExtractor.cs" />
+    <Compile Include="..\..\now\src\utils\CodeDetector.cs" Link="CodeDetector.cs" />
+    <Compile Include="..\..\now\src\utils\CaptureAggregator.cs" Link="CaptureAggregator.cs" />
+    <Compile Include="..\..\now\src\utils\TextUtil.cs" Link="TextUtil.cs" />
+    <Compile Include="..\..\now\src\utils\RegexPatterns.cs" Link="RegexPatterns.cs" />
+    <Compile Include="..\..\now\src\utils\StyleEnums.cs" Link="StyleEnums.cs" />
+    <Compile Include="..\..\now\src\utils\TextSanitizer.cs" Link="TextSanitizer.cs" />
+    <Compile Include="..\..\now\src\utils\LanguageDetector.cs" Link="LanguageDetector.cs" />
+    <Compile Include="..\..\now\src\utils\LocalApiServer.cs" Link="LocalApiServer.cs" />
+    <Compile Include="..\..\now\src\utils\ClipboardWatcher.cs" Link="ClipboardWatcher.cs" />
+    <Compile Include="..\..\now\src\utils\SelectionReader.cs" Link="SelectionReader.cs" />
+    <Compile Include="..\..\now\src\models\SentenceExtractor.cs" Link="SentenceExtractor.cs" />
   </ItemGroup>
 
 </Project>
