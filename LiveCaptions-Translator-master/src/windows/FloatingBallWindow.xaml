@@ -1,0 +1,356 @@
+﻿<Window
+    x:Class="LiveCaptionsTranslator.FloatingBallWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:local="clr-namespace:LiveCaptionsTranslator"
+    xmlns:ctrl="clr-namespace:LiveCaptionsTranslator.controls"
+    Title="Now"
+    Width="460"
+    MaxHeight="720"
+    SizeToContent="Height"
+    AllowsTransparency="True"
+    Background="Transparent"
+    ResizeMode="NoResize"
+    ShowActivated="False"
+    ShowInTaskbar="False"
+    Topmost="True"
+    WindowStyle="None">
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- The caption card takes the space it needs, the ball keeps
+                 its own row at the bottom. -->
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--
+            Caption card shown above the ball.
+
+            The translation is the primary content (large, white, with a
+            dark shadow); the original text is demoted to a small grey
+            line underneath and is only shown for speech, where it helps
+            the user follow the conversation.
+
+            NOTE: no ScrollViewer here. In a layered transparent window
+            (AllowsTransparency=True) a ScrollViewer renders into an
+            off-screen composition layer that is not composited into the
+            window image, so the text was present in the automation tree
+            but invisible on screen. A plain TextBlock with a generous
+            MaxHeight shows the whole text instead.
+        -->
+        <Border
+            x:Name="CaptionCard"
+            Grid.Row="0"
+            Margin="10,10,10,8"
+            Padding="20,18"
+            Background="#D9161618"
+            BorderBrush="#33FFFFFF"
+            BorderThickness="1"
+            CornerRadius="16"
+            Visibility="Hidden"
+            MouseLeftButtonDown="Card_MouseLeftButtonDown"
+            MouseLeftButtonUp="Card_MouseLeftButtonUp"
+            MouseMove="Card_MouseMove">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!--
+                    Translation: large and white with a dark shadow so it
+                    stays readable on top of bright video or desktop
+                    content.
+                -->
+                <TextBlock
+                    x:Name="TranslatedText"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    MaxHeight="420"
+                    HorizontalAlignment="Center"
+                    FontFamily="Microsoft YaHei UI"
+                    FontSize="21"
+                    FontWeight="Bold"
+                    LineHeight="30"
+                    Foreground="White"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap">
+                    <TextBlock.Effect>
+                        <DropShadowEffect
+                            BlurRadius="5"
+                            Direction="270"
+                            Opacity="0.95"
+                            ShadowDepth="2"
+                            Color="Black" />
+                    </TextBlock.Effect>
+                </TextBlock>
+
+                <!-- Original: small and grey, speech only. -->
+                <TextBlock
+                    x:Name="OriginalText"
+                    Grid.Row="1"
+                    Grid.Column="0"
+                    MaxHeight="120"
+                    Margin="0,12,0,0"
+                    HorizontalAlignment="Center"
+                    FontFamily="Microsoft YaHei UI"
+                    FontSize="12.5"
+                    Foreground="#C8C8CE"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap">
+                    <TextBlock.Effect>
+                        <DropShadowEffect
+                            BlurRadius="4"
+                            Direction="270"
+                            Opacity="0.9"
+                            ShadowDepth="1"
+                            Color="Black" />
+                    </TextBlock.Effect>
+                </TextBlock>
+
+                <!--
+                    The pin button.
+
+                    While the card is pinned it does not fade away on its
+                    own and it is not replaced by the next translation, so
+                    the user can read a long passage at their own pace.
+                    Clicking the pin again releases the card.
+                -->
+                <Button
+                    x:Name="PinButton"
+                    Grid.Row="0"
+                    Grid.RowSpan="2"
+                    Grid.Column="1"
+                    Width="26"
+                    Height="26"
+                    Margin="10,0,0,0"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Click="PinButton_Click"
+                    ToolTip="固定翻译内容 / Pin the translation">
+                    <Path
+                        x:Name="PinIcon"
+                        Width="16"
+                        Height="16"
+                        Stretch="Uniform"
+                        Fill="#8A8A92"
+                        Data="M 8,1 C 5.5,1 3.7,2.9 3.7,5.4 L 3.7,8.6 L 1,11.4 L 15,11.4 L 12.3,8.6 L 12.3,5.4 C 12.3,2.9 10.5,1 8,1 Z M 7.2,11.4 L 8.8,11.4 L 8.8,16.6 L 7.2,16.6 Z" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <!--
+            The ball and its status label are stacked vertically. Laying
+            them out with two overlapping bottom aligned elements made the
+            label cover the ball, which looked like the ball had
+            disappeared after a click.
+        -->
+        <StackPanel
+            Grid.Row="1"
+            Margin="0,0,0,16"
+            HorizontalAlignment="Center">
+
+            <!-- Floating ball -->
+            <Canvas
+                x:Name="BallRoot"
+                Width="68"
+                Height="68"
+                Cursor="Hand"
+                ToolTip="左键：开始 / 暂停翻译　双击 / 右键：配置面板"
+                MouseLeftButtonDown="Ball_MouseLeftButtonDown"
+                MouseLeftButtonUp="Ball_MouseLeftButtonUp"
+                MouseMove="BallRoot_MouseMove"
+                MouseEnter="BallRoot_MouseEnter"
+                MouseRightButtonDown="Ball_MouseRightButtonDown"
+                MouseRightButtonUp="Ball_MouseRightButtonUp">
+
+                <!-- Pause indicator: a yellow ring around the ball. -->
+                <Ellipse
+                    x:Name="BallStateRing"
+                    Canvas.Left="1"
+                    Canvas.Top="1"
+                    Width="66"
+                    Height="66"
+                    Stroke="#FFC53D"
+                    StrokeThickness="3"
+                    Visibility="Hidden" />
+
+                <!-- The ball body. -->
+                <Ellipse
+                    x:Name="BallCircle"
+                    Canvas.Left="4"
+                    Canvas.Top="4"
+                    Width="60"
+                    Height="60"
+                    Fill="#2563EB"
+                    Stroke="#48FFFFFF"
+                    StrokeThickness="1.5" />
+
+                <!--
+                    The liquid glass indicator that shows that the speech
+                    recognizer is running. It covers the whole ball, so the
+                    glass flow is visible around the edges as well as in
+                    the middle.
+                -->
+                <ctrl:WaveIndicator
+                    x:Name="BallWave"
+                    Canvas.Left="-10"
+                    Canvas.Top="-10"
+                    Width="88"
+                    Height="88"
+                    WaveBrush="White"
+                    Visibility="Collapsed" />
+
+                <!--
+                    The icons are single paths with an explicit size. Every
+                    other attempt (icon fonts, nested grids, shapes inside
+                    a canvas) failed to render and left the ball looking
+                    empty.
+                -->
+
+                <!-- Microphone -->
+                <Path
+                    x:Name="BallIconMic"
+                    Canvas.Left="21"
+                    Canvas.Top="20"
+                    Width="26"
+                    Height="28"
+                    Fill="White"
+                    Stretch="Uniform"
+                    Data="M 13,0 C 8.6,0 5,3.6 5,8 L 5,13 C 5,17.4 8.6,21 13,21 C 17.4,21 21,17.4 21,13 L 21,8 C 21,3.6 17.4,0 13,0 Z M 2,12 L 2,14 C 2,18.7 5.6,22.5 10,22.8 L 10,25 L 16,25 L 16,22.8 C 20.4,22.5 24,18.7 24,14 L 24,12 L 21,12 L 21,14 C 21,17.4 17.4,20 13,20 C 8.6,20 5,17.4 5,14 Z" />
+
+                <!-- Pause -->
+                <Path
+                    x:Name="BallIconPause"
+                    Canvas.Left="21"
+                    Canvas.Top="20"
+                    Width="26"
+                    Height="28"
+                    Fill="White"
+                    Stretch="Uniform"
+                    Visibility="Collapsed"
+                    Data="M 3,3 L 9,3 L 9,25 L 3,25 Z M 17,3 L 23,3 L 23,25 L 17,25 Z" />
+
+                <!-- Caption -->
+                <Path
+                    x:Name="BallIconCaption"
+                    Canvas.Left="20"
+                    Canvas.Top="23"
+                    Width="28"
+                    Height="22"
+                    Fill="White"
+                    Stretch="Uniform"
+                    Visibility="Collapsed"
+                    Data="M 1,2 L 27,2 L 27,20 L 1,20 Z M 4,5 L 4,17 L 24,17 L 24,5 Z M 6,9 L 11,9 L 11,13 L 6,13 Z M 13,9 L 18,9 L 18,13 L 13,13 Z M 20,9 L 24,9 L 24,13 L 20,13 Z" />
+            </Canvas>
+
+            <!-- State label under the ball: makes the pause / resume
+                 state visible instead of relying on a subtle icon
+                 change. -->
+            <Border
+                x:Name="BallStatusLabel"
+                Margin="0,8,0,0"
+                Padding="12,4"
+                HorizontalAlignment="Center"
+                Background="#B01C1C1E"
+                CornerRadius="10"
+                Visibility="Hidden">
+                <TextBlock
+                    x:Name="BallStatusText"
+                    FontFamily="Microsoft YaHei UI"
+                    FontSize="11.5"
+                    FontWeight="SemiBold"
+                    Foreground="#D1D1D6"
+                    Text="已暂停" />
+            </Border>
+
+            <!--
+                The action row: the mode switch. It stays visible,
+                because a hidden control is a control the user never
+                finds.
+            -->
+            <StackPanel
+                x:Name="BallActions"
+                Margin="0,8,0,0"
+                HorizontalAlignment="Center"
+                Orientation="Horizontal"
+                IsHitTestVisible="True">
+                <!--
+                    The mode switch. The icon shows the active mode, so
+                    the user does not have to open the panel to find out
+                    what is running: a "T" for text, a microphone for
+                    voice, and both together for "both".
+                -->
+                <Button
+                    x:Name="ModeButton"
+                    Width="30"
+                    Height="30"
+                    Background="#B01C1C1E"
+                    BorderThickness="0"
+                    Click="ModeButton_Click"
+                    Cursor="Hand"
+                    Foreground="White"
+                    ToolTip="切换翻译模式：文字 / 语音 / 全部">
+                    <Canvas Width="24" Height="24">
+                        <!--
+                            Text mode: three horizontal lines, the
+                            universal "text" glyph. A letter would still
+                            read as a word, so lines are used instead.
+                        -->
+                        <Path
+                            x:Name="ModeIconText"
+                            Canvas.Left="3"
+                            Canvas.Top="6"
+                            Width="18"
+                            Height="12"
+                            Fill="White"
+                            Stretch="Uniform"
+                            Data="M 0,0 L 18,0 L 18,3 L 0,3 Z M 0,4.5 L 13,4.5 L 13,7.5 L 0,7.5 Z M 0,9 L 18,9 L 18,12 L 0,12 Z" />
+
+                        <!-- Voice mode: a microphone. -->
+                        <Path
+                            x:Name="ModeIconMic"
+                            Canvas.Left="5"
+                            Canvas.Top="4"
+                            Width="14"
+                            Height="16"
+                            Fill="White"
+                            Stretch="Uniform"
+                            Data="M 7,0 C 4.8,0 3,1.9 3,4.2 L 3,7 C 3,9.3 4.8,11.2 7,11.2 C 9.2,11.2 11,9.3 11,7 L 11,4.2 C 11,1.9 9.2,0 7,0 Z M 1.5,6.5 L 1.5,7.8 C 1.5,10.5 3.6,12.8 6,13 L 6,14.3 L 8,14.3 L 8,13 C 10.4,12.8 12.5,10.5 12.5,7.8 L 12.5,6.5 L 10.8,6.5 L 10.8,7.8 C 10.8,9.5 9.1,11 7,11 C 4.9,11 3.2,9.5 3.2,7.8 L 3.2,6.5 Z" />
+
+                        <!--
+                            Both modes: the two icons side by side. The
+                            text part is a pair of lines, so no letter is
+                            used anywhere.
+                        -->
+                        <Path
+                            x:Name="ModeIconBothText"
+                            Canvas.Left="0"
+                            Canvas.Top="8"
+                            Width="11"
+                            Height="9"
+                            Fill="White"
+                            Stretch="Uniform"
+                            Data="M 0,0 L 11,0 L 11,2.4 L 0,2.4 Z M 0,3.3 L 11,3.3 L 11,5.7 L 0,5.7 Z M 0,6.6 L 11,6.6 L 11,9 L 0,9 Z" />
+                        <Path
+                            x:Name="ModeIconBothMic"
+                            Canvas.Left="13"
+                            Canvas.Top="4"
+                            Width="11"
+                            Height="14"
+                            Fill="White"
+                            Stretch="Uniform"
+                            Data="M 5.5,0 C 3.7,0 2.3,1.6 2.3,3.4 L 2.3,5.7 C 2.3,7.5 3.7,9.1 5.5,9.1 C 7.3,9.1 8.7,7.5 8.7,5.7 L 8.7,3.4 C 8.7,1.6 7.3,0 5.5,0 Z M 1.2,5.4 L 1.2,6.4 C 1.2,8.5 2.9,10.3 4.8,10.5 L 4.8,11.5 L 6.2,11.5 L 6.2,10.5 C 8.1,10.3 9.8,8.5 9.8,6.4 L 9.8,5.4 L 8.4,5.4 L 8.4,6.4 C 8.4,7.7 7.1,8.8 5.5,8.8 C 3.9,8.8 2.6,7.7 2.6,6.4 L 2.6,5.4 Z" />
+                    </Canvas>
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

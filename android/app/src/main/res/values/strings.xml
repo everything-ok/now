@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Now</string>
+    <string name="title_settings">设置</string>
+    <string name="title_history">历史记录</string>
+
+    <string name="start_listening">开始识别</string>
+    <string name="stop_listening">停止识别</string>
+    <string name="mic_permission_required">需要麦克风权限才能进行语音识别</string>
+    <string name="overlay_toggle">悬浮字幕</string>
+    <string name="overlay_permission_required">需要“显示在其他应用上层”权限，请前往系统设置授权</string>
+    <string name="history_empty">暂无历史记录</string>
+    <string name="clear_history">清空历史</string>
+    <string name="export_csv">导出 CSV</string>
+    <string name="engine">翻译引擎</string>
+    <string name="source_language">源语言</string>
+    <string name="target_language">目标语言</string>
+    <string name="overlay_lines">悬浮窗显示句数</string>
+    <string name="save">保存</string>
+    <string name="saved">已保存</string>
+    <string name="api_key">API Key</string>
+    <string name="base_url">Base URL</string>
+    <string name="model">模型</string>
+    <string name="prompt_template">LLM 提示词模板（%s 为目标语言占位符）</string>
+    <string name="loading_model">正在加载识别模型…</string>
+    <string name="model_loaded">识别模型加载完成</string>
+    <string name="model_load_failed">识别模型加载失败</string>
+    <string name="text_capture">屏幕文字捕获</string>
+    <string name="text_capture_desc_on">已开启：自动读取前台应用新增文字并翻译</string>
+    <string name="text_capture_desc_off">未开启：开启后自动捕获前台应用新增文字并翻译</string>
+    <string name="text_capture_desc_paused">已暂停：当前不会捕获屏幕文字</string>
+    <string name="text_capture_enable">去开启</string>
+    <string name="text_capture_switch">启用屏幕文字捕获</string>
+    <string name="text_capture_hint">需在系统“无障碍”设置中授权 Now 服务</string>
+
+    <!-- Selection translation (screen-translator style) -->
+    <string name="selection_translate">划词翻译</string>
+    <string name="selection_translate_desc">选中任意文字后自动翻译，无需切换应用</string>
+    <string name="process_text_title">翻译</string>
+    <string name="process_text_empty">没有可翻译的文字</string>
+    <string name="process_text_skipped">该内容是代码或格式异常，已跳过</string>
+
+    <!-- Smart translation + sanitising -->
+    <string name="smart_translate">智能互译</string>
+    <string name="smart_translate_desc">自动识别原文语言：源语言译为目标语言，目标语言译回源语言</string>
+    <string name="text_sanitize">优化翻译</string>
+    <string name="text_sanitize_desc">自动合并 PDF/窄栏造成的多余换行，翻译更连贯</string>
+
+    <!-- Per-app capture control -->
+    <string name="capture_whitelist">捕获白名单</string>
+    <string name="capture_whitelist_hint">留空表示全部应用；填包名后只捕获这些应用</string>
+    <string name="capture_blacklist">捕获黑名单</string>
+    <string name="capture_blacklist_hint">用逗号分隔不捕获的应用包名</string>
+
+    <!-- Floating ball -->
+    <string name="floating_ball">悬浮球</string>
+    <string name="floating_ball_desc">拖动悬浮球到文字上松手即可翻译该处，单击可开关悬浮字幕</string>
+</resources>

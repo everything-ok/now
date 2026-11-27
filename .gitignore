@@ -1,0 +1,42 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.user
+*.suo
+.vs/
+.gradle/
+build/
+*.apk
+*.aab
+local.properties
+
+# Android toolchain and vendored binaries (too large for git; see android/README.md)
+android/tools/jdk21/
+android/tools/gradle/
+android/tools/aar-dl/
+android/app/libs/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Tooling scratch space
+scratch/
+.claude/
+
+# Logs and runtime state
+*.log
+crash.log
+translation_history.db
+setting.json
+
+# Secrets
+.env
+*.pfx
+*.publishsettings

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            app:title="@string/title_settings"
+            app:navigationIcon="?attr/homeAsUpIndicator" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView style="@style/SettingLabel" android:text="@string/engine" />
+            <Spinner android:id="@+id/engineSpinner" style="@style/SettingInput" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/source_language" />
+            <Spinner android:id="@+id/sourceLangSpinner" style="@style/SettingInput" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/target_language" />
+            <Spinner android:id="@+id/targetLangSpinner" style="@style/SettingInput" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/base_url" android:id="@+id/baseUrlLabel" />
+            <EditText android:id="@+id/baseUrlInput" style="@style/SettingInput"
+                android:inputType="textUri" android:hint="https://..." />
+
+            <TextView style="@style/SettingLabel" android:text="@string/api_key" android:id="@+id/apiKeyLabel" />
+            <EditText android:id="@+id/apiKeyInput" style="@style/SettingInput"
+                android:inputType="textPassword" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/model" android:id="@+id/modelLabel" />
+            <EditText android:id="@+id/modelInput" style="@style/SettingInput"
+                android:inputType="text" />
+
+            <TextView style="@style/SettingLabel" android:id="@+id/promptLabel" />
+            <EditText android:id="@+id/promptInput" style="@style/SettingInput"
+                android:inputType="textMultiLine" android:minLines="3" android:gravity="top" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/overlay_lines" />
+            <Spinner android:id="@+id/overlayLinesSpinner" style="@style/SettingInput"
+                android:entries="@array/overlay_line_counts" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/text_capture" />
+            <TextView
+                android:id="@+id/captureStatus"
+                style="@style/SettingInput"
+                android:text="@string/text_capture_desc_off"
+                android:textSize="13sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/text_capture_switch"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/captureSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+            <Button
+                android:id="@+id/captureEnableButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/text_capture_enable" />
+
+            <!-- Selection translation and the floating ball -->
+            <TextView style="@style/SettingLabel" android:text="@string/selection_translate" />
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/selection_translate_desc"
+                android:textSize="13sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/floating_ball"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/floatingBallSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/floating_ball_desc"
+                android:textSize="13sp" />
+
+            <!-- Smart translation and text optimisation -->
+            <TextView style="@style/SettingLabel" android:text="@string/smart_translate" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/smart_translate"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/smartTranslateSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/smart_translate_desc"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/text_sanitize"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/textSanitizeSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/text_sanitize_desc"
+                android:textSize="13sp" />
+
+            <!-- Per-app capture control -->
+            <TextView style="@style/SettingLabel" android:text="@string/capture_whitelist" />
+            <EditText android:id="@+id/whitelistInput" style="@style/SettingInput"
+                android:inputType="text" android:hint="com.example.app, com.other.app" />
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/capture_whitelist_hint"
+                android:textSize="12sp" />
+
+            <TextView style="@style/SettingLabel" android:text="@string/capture_blacklist" />
+            <EditText android:id="@+id/blacklistInput" style="@style/SettingInput"
+                android:inputType="text" android:hint="com.example.app, com.other.app" />
+            <TextView
+                style="@style/SettingInput"
+                android:text="@string/capture_blacklist_hint"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/saveButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/save" />
+        </LinearLayout>
+    </ScrollView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

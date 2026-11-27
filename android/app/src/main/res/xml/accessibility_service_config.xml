@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The event types decide which accessibility events the service receives:
+
+      typeWindowContentChanged      continuous screen text capture
+      typeWindowStateChanged        app switch detection
+      typeViewTextSelectionChanged  selection translation (long-press a word)
+
+    The service also needs canRetrieveWindowContent to read the text of
+    the foreground window.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged|typeViewTextSelectionChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagReportViewIds"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="400"
+    android:description="@string/text_capture_desc_on" />
