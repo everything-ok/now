@@ -47,6 +47,7 @@ namespace LiveCaptionsTranslator
             PauseCheck.IsChecked = Translator.LogOnlyFlag;
             OverlayCheck.IsChecked = FloatingBallWindow.Overlay != null;
             ClipboardCheck.IsChecked = Translator.Setting.ClipboardWatchEnabled;
+            AutoStartCheck.IsChecked = Translator.Setting.AutoStart;
 
             SpeechCheck.IsChecked = Translator.Setting.SpeechOutputEnabled;
             SpeechRateSlider.Value = Translator.Setting.SpeechRate;
@@ -295,6 +296,20 @@ namespace LiveCaptionsTranslator
             if (initializing)
                 return;
             FloatingBallWindow.ShowOverlay(OverlayCheck.IsChecked == true);
+        }
+
+        /// <summary>
+        /// The "start with Windows" switch: the Run key is the source of
+        /// truth, the setting only remembers the decision.
+        /// </summary>
+        private void AutoStartCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (initializing)
+                return;
+
+            bool enabled = AutoStartCheck.IsChecked == true;
+            AutoStart.SetEnabled(enabled);
+            Translator.Setting.AutoStart = enabled;
         }
 
         private void ApiSetting_Click(object sender, RoutedEventArgs e)

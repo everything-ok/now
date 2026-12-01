@@ -75,6 +75,9 @@ namespace LiveCaptionsTranslator.models
         // Keep the card on screen until the user dismisses it.
         private bool captionPinned = false;
 
+        // Start with Windows (HKCU Run key).
+        private bool autoStart = false;
+
         private string apiName;
         private string targetLanguage;
         private string sourceLanguage = "en";
@@ -358,6 +361,21 @@ namespace LiveCaptionsTranslator.models
             {
                 captionPinned = value;
                 OnPropertyChanged("CaptionPinned");
+            }
+        }
+
+        /// <summary>
+        /// Start the translator automatically when Windows starts.
+        /// Backed by the HKCU Run key; the property is the persisted
+        /// opinion, the registry is written when the value changes.
+        /// </summary>
+        public bool AutoStart
+        {
+            get => autoStart;
+            set
+            {
+                autoStart = value;
+                OnPropertyChanged("AutoStart");
             }
         }
 

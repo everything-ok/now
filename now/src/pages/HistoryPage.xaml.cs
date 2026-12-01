@@ -29,7 +29,6 @@ namespace LiveCaptionsTranslator
             Loaded += async (s, e) =>
             {
                 await LoadHistory();
-                (App.Current.MainWindow as MainWindow)?.AutoHeightAdjust(minHeight: MIN_HEIGHT, maxHeight: MIN_HEIGHT);
                 Translator.TranslationLogged += OnTranslationLogged;
             };
             Unloaded += (s, e) =>
@@ -62,8 +61,7 @@ namespace LiveCaptionsTranslator
 
         private async void Delete_click(object sender, RoutedEventArgs e)
         {
-            var dialogHostContainer = (Application.Current.MainWindow as MainWindow)?.DialogHostContainer
-                ?? HistoryWindow.SharedDialogHost;
+            var dialogHostContainer = HistoryWindow.SharedDialogHost;
 
             var dialog = new ContentDialog
             {

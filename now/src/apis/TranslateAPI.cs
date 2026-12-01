@@ -14,7 +14,7 @@ namespace LiveCaptionsTranslator.apis
     public static class TranslateAPI
     {
         /*
-         * The key of this field is used as the content for `translateAPIBox` in the `SettingPage`.
+         * The key of this field is used as the content for `translateAPIBox` in the settings UI.
          * If you'd like to add a new API, please insert the key-value pair here.
          */
         public static readonly Dictionary<string, Func<string, CancellationToken, Task<string>>>

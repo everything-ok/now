@@ -419,7 +419,7 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- 悬浮字幕窗 -->
+                        <!-- 悬浮字幕窗 / 开机自启 -->
                         <StackPanel Margin="0,14,0,0" Orientation="Horizontal">
                             <ui:ToggleSwitch
                                 x:Name="OverlayCheck"
@@ -431,6 +431,17 @@
                                 Checked="OverlayCheck_Changed"
                                 Unchecked="OverlayCheck_Changed" />
                             <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="悬浮字幕窗" />
+                            <ui:ToggleSwitch
+                                x:Name="AutoStartCheck"
+                                Width="90"
+                                Height="30"
+                                Margin="22,0,0,0"
+                                Padding="10,4,10,7"
+                                OffContent="Off"
+                                OnContent="On"
+                                Checked="AutoStartCheck_Changed"
+                                Unchecked="AutoStartCheck_Changed" />
+                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="开机自启" />
                         </StackPanel>
                     </StackPanel>
                 </ui:CardExpander>

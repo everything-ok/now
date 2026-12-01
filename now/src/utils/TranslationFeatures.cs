@@ -26,6 +26,8 @@ namespace LiveCaptionsTranslator
         private static ClipboardWatcher? _clipboardWatcher;
         private static LocalApiServer? _apiServer;
         private static GlobalHotkey? _selectionHotkey;
+        private static GlobalHotkey? _pauseHotkey;
+        private static GlobalHotkey? _speechHotkey;
 
         /// <summary>
         /// Raised when the translation mode changed, so the UI can refresh
@@ -46,6 +48,72 @@ namespace LiveCaptionsTranslator
             ApplyClipboardWatch(setting.ClipboardWatchEnabled);
             ApplySelectionHotkey(setting.SelectionTranslateEnabled);
             ApplyLocalApi(setting.LocalApiEnabled, setting.LocalApiPort);
+            ApplyGlobalHotkeys();
+        }
+
+        /// <summary>
+        /// Registers the always-on global hotkeys:
+        ///
+        ///   Ctrl+Alt+P  pause / resume the translation
+        ///   Ctrl+Alt+S  toggle the spoken output
+        ///   Ctrl+Alt+D  translate the current selection (opt-in)
+        /// </summary>
+        private static void ApplyGlobalHotkeys()
+        {
+            ApplyHotkey(ref _pauseHotkey, GlobalHotkey.ModControl | GlobalHotkey.ModAlt,
+                GlobalHotkey.VK_P, TogglePauseByHotkey, "Ctrl+Alt+P");
+            ApplyHotkey(ref _speechHotkey, GlobalHotkey.ModControl | GlobalHotkey.ModAlt,
+                GlobalHotkey.VK_S, ToggleSpeechByHotkey, "Ctrl+Alt+S");
+        }
+
+        /// <summary>
+        /// Registers one global hotkey, replacing whatever was
+        /// registered before. A hotkey another app already owns is not
+        /// fatal: the message tells the user which one was lost.
+        /// </summary>
+        private static void ApplyHotkey(
+            ref GlobalHotkey? field, uint modifiers, uint key, Action onPress, string label)
+        {
+            if (field != null)
+                return;   // already registered, hotkeys are always on
+
+            field = new GlobalHotkey(modifiers, key);
+            field.Pressed += () =>
+            {
+                try
+                {
+                    onPress();
+                }
+                catch (Exception ex)
+                {
+                    App.CaptureTrace("hotkey " + label + " failed: " + ex.Message);
+                }
+            };
+            if (!field.Start())
+            {
+                field.Dispose();
+                field = null;
+                ShowSnack($"[WARNING] 全局快捷键 {label} 注册失败，可能已被占用。", SnackbarType.Warning);
+            }
+        }
+
+        private static void TogglePauseByHotkey()
+        {
+            Translator.LogOnlyFlag = !Translator.LogOnlyFlag;
+            if (Translator.LogOnlyFlag)
+                SpeechService.Stop();
+            App.Tray?.UpdateTooltip();
+            ShowSnack(Translator.LogOnlyFlag ? "已暂停翻译" : "已恢复翻译", SnackbarType.Info);
+        }
+
+        private static void ToggleSpeechByHotkey()
+        {
+            if (Translator.Setting == null)
+                return;
+            Translator.Setting.SpeechOutputEnabled = !Translator.Setting.SpeechOutputEnabled;
+            if (!Translator.Setting.SpeechOutputEnabled)
+                SpeechService.Stop();
+            ShowSnack(Translator.Setting.SpeechOutputEnabled ? "已开启朗读" : "已关闭朗读", SnackbarType.Info);
         }
 
         /// <summary>
@@ -378,6 +446,19 @@ namespace LiveCaptionsTranslator
             ApplyClipboardWatch(false);
             ApplySelectionHotkey(false);
             ApplyLocalApi(false, 60830);
+
+            if (_pauseHotkey != null)
+            {
+                _pauseHotkey.Stop();
+                _pauseHotkey.Dispose();
+                _pauseHotkey = null;
+            }
+            if (_speechHotkey != null)
+            {
+                _speechHotkey.Stop();
+                _speechHotkey.Dispose();
+                _speechHotkey = null;
+            }
         }
     }
 }

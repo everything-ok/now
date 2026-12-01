@@ -44,6 +44,12 @@ namespace LiveCaptionsTranslator.utils
         /// <summary>Virtual key code for the letter D.</summary>
         public const uint VK_D = 0x44;
 
+        /// <summary>Virtual key code for the letter P (pause).</summary>
+        public const uint VK_P = 0x50;
+
+        /// <summary>Virtual key code for the letter S (speech).</summary>
+        public const uint VK_S = 0x53;
+
         private delegate IntPtr WndProcDelegate(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         /// <summary>

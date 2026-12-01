@@ -49,6 +49,7 @@ namespace LiveCaptionsTranslator
             LocalApiServer.Trace = CaptureTrace;
             SpeechService.Trace = CaptureTrace;
             EdgeTts.Trace = CaptureTrace;
+            TrayIcon.Trace = CaptureTrace;
 
             // The speech service needs the target language to pick a
             // matching voice, and the engine + accent decisions come
@@ -172,6 +173,14 @@ namespace LiveCaptionsTranslator
             }
             TranslationFeatures.ApplySettings();
 
+            // The tray icon is the always-available control surface; it
+            // lives on the UI thread, whose dispatcher pumps its messages.
+            // If auto start is on, the Run value is rewritten with the
+            // current executable path, so moving the exe cannot break it.
+            if (initialSetting is { AutoStart: true })
+                AutoStart.SetEnabled(true);
+            Tray = new TrayIcon();
+
             Task.Run(() => Translator.SyncLoop());
             Task.Run(() => Translator.TranslateLoop());
             Task.Run(() => Translator.DisplayLoop());
@@ -293,8 +302,17 @@ namespace LiveCaptionsTranslator
             });
         }
 
+        /// <summary>
+        /// The tray icon, so other surfaces (the floating ball, the hot
+        /// keys) can refresh its tooltip when the state changes.
+        /// </summary>
+        internal static TrayIcon? Tray { get; private set; }
+
         private static void OnProcessExit(object? sender, EventArgs e)
         {
+            Tray?.Dispose();
+            Tray = null;
+
             TranslationFeatures.Shutdown();
 
             if (Translator.Mode == AsrMode.LocalAsr)

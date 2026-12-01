@@ -390,6 +390,7 @@ namespace LiveCaptionsTranslator
                 fadeTimer.Stop();
                 CaptionCard.Visibility = Visibility.Collapsed;
             }
+            App.Tray?.UpdateTooltip();
             UpdateBallIcon();
         }
 
