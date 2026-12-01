@@ -1,56 +1,85 @@
+<div align="center">
+
 # Now
 
-**本地离线语音识别 + 复制即翻的实时翻译工具**，Windows 与 Android 双端。
+**Local real-time speech & text translation — with natural neural voice.**
 
-> 原名 LiveCaptions Translator。基于开源项目 [SakiRinn/LiveCaptions-Translator](https://github.com/SakiRinn/LiveCaptions-Translator)（Apache-2.0）修改。
+*Windows + Android*
 
-## 目录结构
+[![CI/CD Pipeline](https://github.com/everything-ok/now/actions/workflows/dotnet-build.yml/badge.svg)](https://github.com/everything-ok/now/actions/workflows/dotnet-build.yml)
+[![Latest Release](https://img.shields.io/github/v/release/everything-ok/now)](https://github.com/everything-ok/now/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Android-blue)
+![License](https://img.shields.io/badge/license-Apache--2.0-green)
 
-| 目录 | 说明 |
+[English](README.md) | [中文](README.zh-CN.md)
+
+</div>
+
+---
+
+## What is Now
+
+**Now** turns speech and copied text into instant translations, shown as a
+floating caption card on your desktop and read out loud with a natural
+neural voice. The speech recognition runs **fully offline** on your machine
+(sherpa-onnx), the default translation engine and the neural TTS are free —
+no key, no account, no Copilot+ PC required.
+
+> Based on the open-source [LiveCaptions-Translator](https://github.com/SakiRinn/LiveCaptions-Translator)
+> (Apache-2.0). Now replaces the Live Captions dependency with a local
+> streaming recognizer and adds its own floating-ball UI.
+
+## Highlights
+
+| | |
 |---|---|
-| `now/` | Windows 桌面端（WPF / .NET 8） |
-| `android/` | Android 端（Kotlin / sherpa-onnx） |
-| `tests/` | .NET 单元测试（xUnit） |
+| 🎙 **Real-time speech translation** | Microphone or system audio (meetings, videos, games) — recognized locally with a streaming bilingual (zh/en) model, translated while you speak |
+| 📋 **Copy = translate** | Copy any text (Ctrl+C) and the translation appears instantly; the code filter skips code lines, hard-wrapped PDF text is re-joined |
+| 🔊 **Natural neural voice** | Translations are read out loud with Microsoft Edge neural voices — native **US / UK English accents**, Chinese voices, adjustable rate; falls back to the offline Windows engine without network |
+| ⚪ **Floating ball** | One-click pause/resume, drag anywhere, click the caption card to pin it, auto display duration by text length |
+| 🖥 **Resident-friendly** | System tray with quick menu, global hotkeys (pause / speech toggle / selection translate), auto start with Windows |
+| 🔌 **Local HTTP API** | `127.0.0.1:60830` — `/translate`, `/live`, `/state`, token protected; integrate with anything |
+| 📱 **Android app** | Same idea on your phone: local streaming ASR, floating captions, copy-to-translate |
 
-## 功能
+## Translation engines
 
-### Windows 端
+Free without any key: **Google / Google2** (public endpoints), self-hosted
+**Ollama / LMStudio / MTranServer / LibreTranslate**. Bring your own key:
+**OpenAI-compatible, OpenRouter, DeepL, Youdao, Baidu**.
 
-- **语音翻译**：麦克风或系统声音 → 本地 sherpa-onnx 流式识别（中英双语，离线）→ 翻译 API → 悬浮球字幕卡片
-- **复制即翻**：复制任意文字自动翻译，字幕卡只显示译文
-- **字幕卡固定**：点击卡片固定，不再自动消失、不被新译文覆盖
-- **动态展示时长**：按译文行数累加（短句 4s，长文按行数增长，可配置每行秒数 / 最短 / 最长）
-- **朗读译文**：Windows TTS 朗读翻译结果，语速与语音可调
-- **悬浮球**：单击暂停/恢复，双击或右键打开 Fluent 配置面板，拖动记忆位置
-- **本地 API**：`http://127.0.0.1:60830` 提供 `/translate`、`/selection`、`/live` 等端点
-- **多引擎**：Google / Google2 / OpenAI 兼容 / Ollama / LMStudio / OpenRouter / DeepL / 有道 / 百度 / MTranServer / LibreTranslate
+## Quick start (Windows)
 
-### Android 端
+1. Download **`Now-win-x64-withruntime.zip`** from
+   [Releases](https://github.com/everything-ok/now/releases/latest)
+   (fully self-contained; the plain `Now-win-x64.exe` needs the .NET 8
+   Desktop Runtime).
+2. Run `Now.exe`. The speech model (~200 MB) downloads on first launch —
+   after that everything is offline.
+3. That's it. Speak, or copy some text. The floating ball shows
+   "识别中" (recognizing) while listening.
 
-- 本地流式 ASR + 翻译 API + 悬浮字幕窗 + SQLite 历史
-- 无障碍服务屏幕文字捕获
-- 详见 [`android/README.md`](android/README.md)
+Global hotkeys: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> pause/resume ·
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> toggle speech ·
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> translate selection.
 
-## 快速开始（Windows）
+Detailed usage (Chinese): [`now/NOW-使用说明.md`](now/NOW-使用说明.md).
 
-```bash
-# 构建
-dotnet publish now/LiveCaptionsTranslator.csproj -c Release -r win-x64 --self-contained false
-
-# 运行
-now/bin/Release/net8.0-windows/win-x64/publish/Now.exe
-```
-
-启动即用，无需任何配置。识别模型首次运行会自动下载（约 200MB），之后完全离线。
-
-详细说明见 [`now/NOW-使用说明.md`](now/NOW-使用说明.md)。
-
-## 测试
+## Build
 
 ```bash
+# Windows (WPF, .NET 8)
+dotnet publish now/LiveCaptionsTranslator.csproj -c Release -r win-x64 --self-contained true
+
+# Tests
 dotnet test tests/LiveCaptionsTranslator.Tests/LiveCaptionsTranslator.Tests.csproj
+
+# Android (Kotlin, Gradle)
+cd android && ./gradlew assembleDebug
 ```
 
-## 许可
+Pushing a `v*` tag triggers CI, which builds x64/arm64 (with and without
+runtime) and publishes them to a GitHub Release automatically.
 
-Apache-2.0，详见 [`now/LICENSE`](now/LICENSE)。
+## License
+
+Apache-2.0. See [`now/LICENSE`](now/LICENSE).
