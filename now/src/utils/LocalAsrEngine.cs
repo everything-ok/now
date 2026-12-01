@@ -23,8 +23,6 @@ namespace LiveCaptionsTranslator.utils
         private static OnlineRecognizer? recognizer = null;
         private static OnlineStream? stream = null;
         private static WasapiCapture? capture = null;
-        private static BufferedWaveProvider? buffer = null;
-        private static WdlResamplingSampleProvider? resampler = null;
         private static Thread? decodeThread = null;
         private static CancellationTokenSource? cancellation = null;
 
@@ -37,8 +35,24 @@ namespace LiveCaptionsTranslator.utils
         /// <summary>
         /// Ratio between the capture sample rate and the 16 kHz the
         /// recognizer expects.
+        ///
+        /// It is read by the audio callback while it may be replaced when
+        /// the audio source is switched, so it is accessed through
+        /// Volatile.Read/Volatile.Write: the samples that are already in
+        /// flight are resampled with the ratio that was current when
+        /// they arrived.
         /// </summary>
         private static double resampleRatio = 1.0;
+
+        /// <summary>
+        /// Reads the current resampling ratio.
+        /// </summary>
+        private static double GetResampleRatio() => Volatile.Read(ref resampleRatio);
+
+        /// <summary>
+        /// Sets the resampling ratio.
+        /// </summary>
+        private static void SetResampleRatio(double value) => Volatile.Write(ref resampleRatio, value);
 
         /// <summary>
         /// Last partial result, used to avoid logging the same text
@@ -101,9 +115,36 @@ namespace LiveCaptionsTranslator.utils
                 config.ModelConfig.ModelType = "zipformer";
                 config.ModelConfig.Debug = 0;
                 config.EnableEndpoint = 1;
-                config.Rule1MinTrailingSilence = 2.4f;
-                config.Rule2MinTrailingSilence = 1.2f;
-                config.Rule3MinUtteranceLength = 20f;
+
+                // Endpointing.
+                //
+                // The old values (2.4 s / 1.2 s) were tuned for the
+                // Windows Live Captions, not for the local recognizer.
+                // They made the recognizer wait far too long before it
+                // ended a sentence, and the sentence it produced was
+                // often already wrong by then: the recognizer had
+                // replaced several words while it was still waiting for
+                // the silence that would have ended the sentence.
+                //
+                // Rule 2 ends the sentence after 0.6 s of silence, which
+                // is short enough that the recognizer still holds the
+                // words it just heard. Rule 3 is the safety net for the
+                // case where the speaker never pauses: it ends the
+                // sentence after 12 s, so a long monologue does not grow
+                // into a single unusable sentence.
+                config.Rule1MinTrailingSilence = 0.0f;
+                config.Rule2MinTrailingSilence = 0.6f;
+                config.Rule3MinUtteranceLength = 12f;
+
+                // Beam search instead of greedy search.
+                //
+                // Greedy search takes the best hypothesis at every step
+                // and cannot recover from an early mistake. The beam
+                // search keeps several candidates and picks the best
+                // overall one, which is measurably more accurate on
+                // noisy or accented speech.
+                config.DecodingMethod = "modified_beam_search";
+                config.MaxActivePaths = 4;
 
                 recognizer = new OnlineRecognizer(config);
                 stream = recognizer.CreateStream();
@@ -149,9 +190,15 @@ namespace LiveCaptionsTranslator.utils
             App.CaptureTrace("ASR: OpenCapture " + audioSource);
             capture?.Dispose();
             capture = null;
-            buffer = null;
-            resampler = null;
-            pendingSamples = null;
+
+            // The pending buffer is cleared under the lock: the decode
+            // thread reads it under the same lock, and dropping the
+            // reference without it would make the decode thread throw a
+            // NullReferenceException.
+            lock (audioLock)
+            {
+                pendingSamples = null;
+            }
 
             WaveFormat deviceFormat;
             if (audioSource == "Loopback")
@@ -178,9 +225,9 @@ namespace LiveCaptionsTranslator.utils
             // recovered, so nothing was ever recognised.
             int channels = Math.Max(1, deviceFormat.Channels);
             int blockAlign = Math.Max(1, deviceFormat.BlockAlign);
-            resampleRatio = deviceFormat.SampleRate > 0
+            SetResampleRatio(deviceFormat.SampleRate > 0
                 ? 16000.0 / deviceFormat.SampleRate
-                : 1.0;
+                : 1.0);
 
             capture.DataAvailable += (s, e) =>
             {
@@ -206,6 +253,8 @@ namespace LiveCaptionsTranslator.utils
                     mono[i] = sum / channels;
                 }
 
+                Normalize(mono);
+
                 EnqueueAudio(mono);
             };
             capture.RecordingStopped += (s, e) => { };
@@ -213,20 +262,89 @@ namespace LiveCaptionsTranslator.utils
         }
 
         /// <summary>
+        /// Raises the level of a quiet microphone signal to a level the
+        /// recognizer was trained on.
+        ///
+        /// The zipformer models expect a signal around a normal speaking
+        /// level. A microphone that is turned down, or a capture of a
+        /// quiet speaker, delivers samples that are an order of
+        /// magnitude too small. The recognizer then has almost no
+        /// signal to work with and produces garbled text - which looks
+        /// exactly like an accuracy problem, but is not one.
+        ///
+        /// The gain is computed per block and limited, so a loud signal
+        /// is not amplified into clipping. A block that is essentially
+        /// silent is left alone: amplifying the noise floor would only
+        /// make the recognizer hallucinate.
+        /// </summary>
+        private static void Normalize(float[] mono)
+        {
+            if (mono.Length == 0)
+                return;
+            double sumSquares = 0;
+            for (int i = 0; i < mono.Length; i++)
+                sumSquares += (double)mono[i] * mono[i];
+
+            double rms = Math.Sqrt(sumSquares / mono.Length);
+
+            // Below this level there is no speech to amplify - it is the
+            // noise floor.
+            const double MinAudibleRms = 0.002;
+            if (rms < MinAudibleRms)
+                return;
+
+            // The target level is the one the models were trained on.
+            const double TargetRms = 0.06;
+
+            double gain = TargetRms / rms;
+
+            // The gain is limited: a very quiet block is amplified far
+            // less than the target would ask for, so a single loud
+            // syllable in the block does not blow the rest of it up.
+            gain = Math.Clamp(gain, 1.0, 8.0);
+
+            if (gain <= 1.001)
+                return;
+
+            for (int i = 0; i < mono.Length; i++)
+            {
+                float value = (float)(mono[i] * gain);
+
+                // Clipping is worse than a quiet signal: it turns the
+                // peaks into a square wave, which the recognizer reads
+                // as noise.
+                mono[i] = Math.Clamp(value, -1.0f, 1.0f);
+            }
+        }
+
+        /// <summary>
+        /// Exposes the normalisation to the tests.
+        ///
+        /// The method is internal so that the tests can verify the gain
+        /// behaviour without having to open a real audio device.
+        /// </summary>
+        internal static void NormalizeForTest(float[] mono) => Normalize(mono);
+
+        /// <summary>
         /// Resamples the mono samples to 16 kHz and appends them to the
         /// pending queue that the decode thread consumes.
         /// </summary>
         private static void EnqueueAudio(float[] mono)
         {
-            int outLength = (int)(mono.Length * resampleRatio);
+            // The ratio is read once: if the audio source is switched
+            // while this block is being processed, the block must still be
+            // resampled with the ratio it was captured at, otherwise the
+            // audio would be stretched or squeezed.
+            double ratio = GetResampleRatio();
+
+            int outLength = (int)(mono.Length * ratio);
             if (outLength <= 0)
                 return;
 
             float[] resampled = new float[outLength];
-            int sourceIndex = 0;
             for (int i = 0; i < outLength; i++)
             {
-                double position = i / resampleRatio;
+                double position = i / ratio;
                 int index = (int)position;
                 if (index >= mono.Length)
                     index = mono.Length - 1;
@@ -234,9 +352,7 @@ namespace LiveCaptionsTranslator.utils
                 float current = mono[index];
                 float next = index + 1 < mono.Length ? mono[index + 1] : current;
                 resampled[i] = current + (next - current) * fraction;
-                sourceIndex = index;
             }
-            _ = sourceIndex;
 
             lock (audioLock)
             {
@@ -262,8 +378,6 @@ namespace LiveCaptionsTranslator.utils
             decodeThread = null;
             capture?.Dispose();
             capture = null;
-            buffer = null;
-            resampler = null;
             lock (audioLock)
             {
                 pendingSamples?.Clear();
@@ -341,7 +455,18 @@ namespace LiveCaptionsTranslator.utils
             while (recognizer.IsReady(stream))
                 recognizer.Decode(stream);
 
+            // The endpoint has to be checked before the result is read.
+            //
+            // When the endpoint fires, the recognizer has just finished
+            // the utterance. Reading the result first and checking the
+            // endpoint afterwards meant that the sentence was taken from
+            // a result that was one decoding step behind: the last
+            // words of the utterance were still missing from it. The
+            // sentence was therefore systematically a little short.
+            bool endpoint = recognizer.IsEndpoint(stream);
+
             var result = recognizer.GetResult(stream);
+
             if (!string.IsNullOrWhiteSpace(result.Text))
             {
                 PartialReceived?.Invoke(result.Text);
@@ -356,7 +481,7 @@ namespace LiveCaptionsTranslator.utils
                 }
             }
 
-            if (recognizer.IsEndpoint(stream))
+            if (endpoint)
             {
                 string sentence = result.Text.Trim();
                 recognizer.Reset(stream);

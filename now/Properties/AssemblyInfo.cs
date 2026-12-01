@@ -10,3 +10,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("LiveCaptions Translator")]
 [assembly: AssemblyVersion("1.7.1300.1822")]
 [assembly: AssemblyFileVersion("1.7.1300.1822")]
+
+// The tests verify the internal helpers (e.g. the audio normalisation of
+// the local recognizer) that cannot be reached through the public
+// surface without opening a real audio device.
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("LiveCaptionsTranslator.Tests")]

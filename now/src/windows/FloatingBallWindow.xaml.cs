@@ -87,14 +87,11 @@ namespace LiveCaptionsTranslator
             Translator.Caption.PropertyChanged += CaptionChanged;
             Translator.Setting.PropertyChanged += (s, e) =>
             {
-                if (e.PropertyName == "AsrSource" || e.PropertyName == "ApiName" ||
-                    e.PropertyName == "TranslateMode")
+                if (e.PropertyName == "AsrSource" || e.PropertyName == "ApiName")
                 {
                     Dispatcher.BeginInvoke(UpdateBallIcon);
                 }
             };
-
-            TranslationFeatures.ModeChanged += _ => Dispatcher.BeginInvoke(UpdateBallIcon);
 
             // The recognizer starts asynchronously, so the ball listens
             // for its state instead of guessing. The slow poll is only a
@@ -298,32 +295,6 @@ namespace LiveCaptionsTranslator
                 SetOpacity(BallCircle, 1.0);
                 SetStatusText(listening ? "识别中" : "待命");
             }
-
-            UpdateModeIcon();
-        }
-
-        /// <summary>
-        /// Shows the active translation mode on the small button next to
-        /// the ball.
-        ///
-        /// The mode is shown as an icon rather than a character, so it
-        /// reads the same way in every language and does not depend on a
-        /// font that happens to have the glyph.
-        /// </summary>
-        private void UpdateModeIcon()
-        {
-            models.TranslateMode mode = Translator.Setting?.TranslateMode
-                ?? models.TranslateMode.Both;
-
-            bool text = mode == models.TranslateMode.Text ||
-                        mode == models.TranslateMode.Both;
-            bool voice = mode == models.TranslateMode.Voice ||
-                         mode == models.TranslateMode.Both;
-
-            SetVisibility(ModeIconText, text && !voice);
-            SetVisibility(ModeIconMic, voice && !text);
-            SetVisibility(ModeIconBothText, text && voice);
-            SetVisibility(ModeIconBothMic, voice && text);
         }
 
         /// <summary>
@@ -371,10 +342,6 @@ namespace LiveCaptionsTranslator
 
         private void BallRoot_MouseMove(object sender, MouseEventArgs e)
         {
-            // Reveal the action buttons as soon as the pointer comes near
-            // the ball.
-            RevealActions();
-
             if (pendingDragStart == null || e.LeftButton != MouseButtonState.Pressed)
                 return;
             var pos = e.GetPosition(this);
@@ -426,50 +393,11 @@ namespace LiveCaptionsTranslator
             UpdateBallIcon();
         }
 
-        /// <summary>
-        /// The pointer entered the ball: show the action buttons so the
-        /// user can discover them.
-        /// </summary>
-        private void BallRoot_MouseEnter(object sender, MouseEventArgs e) =>
-            RevealActions();
-
-        /// <summary>
-        /// Shows the action buttons next to the ball.
-        /// </summary>
-        private void RevealActions()
-        {
-            if (BallActions.Opacity < 1.0)
-                BallActions.Opacity = 1.0;
-        }
-
-        /// <summary>
-        /// The pointer entered the action row: the buttons have to be
-        /// visible for the user to aim at them.
-        /// </summary>
-        private void BallActions_MouseEnter(object sender, MouseEventArgs e) =>
-            RevealActions();
-
         private void Ball_MouseRightButtonDown(object sender, MouseButtonEventArgs e) =>
             ToggleConfig();
 
         private void Ball_MouseRightButtonUp(object sender, MouseButtonEventArgs e) =>
             ToggleConfig();
-
-        /// <summary>
-        /// Switches between the translation modes: text, voice and both.
-        /// </summary>
-        private void ModeButton_Click(object sender, RoutedEventArgs e)
-        {
-            models.TranslateMode mode = TranslationFeatures.CycleMode();
-            App.CaptureTrace("ball: mode switched to " + mode);
-            UpdateBallIcon();
-            ShowSnack(mode switch
-            {
-                models.TranslateMode.Text => "已切换到文字翻译：复制或选中的文字将被翻译",
-                models.TranslateMode.Voice => "已切换到语音翻译：麦克风与系统声音将被识别",
-                _ => "已切换到全部翻译：文字与语音同时生效",
-            });
-        }
 
         /// <summary>
         /// Pins the translation card, or releases it when it is pinned
@@ -555,11 +483,6 @@ namespace LiveCaptionsTranslator
             DragMove();
             ClampToScreen();
             WindowHandler.SaveState(this, Translator.Setting);
-        }
-
-        private void ShowSnack(string message, SnackbarType type = SnackbarType.Info)
-        {
-            TranslationFeatures.ShowMessage(message, type);
         }
 
         public static void ToggleConfig()

@@ -204,7 +204,9 @@ namespace LiveCaptionsTranslator
                 if (_apiServer.Start(port))
                 {
                     App.CaptureTrace("Local API server listening on port " + _apiServer.Port);
+                    App.CaptureTrace("Local API token: " + _apiServer.AccessToken);
                     ShowSnack($"本地 API 已启动: http://127.0.0.1:{_apiServer.Port}", SnackbarType.Success);
+                    ShowSnack($"访问令牌: {_apiServer.AccessToken}", SnackbarType.Info);
                 }
                 else
                 {
@@ -292,6 +294,12 @@ namespace LiveCaptionsTranslator
             {
                 var window = new SettingWindow();
                 window.Show();
+                // A window shown from a background entry point (the local
+                // API) does not receive the foreground by itself and can
+                // end up minimized; force it up.
+                window.Activate();
+                if (window.WindowState == WindowState.Minimized)
+                    window.WindowState = WindowState.Normal;
             }));
         }
 

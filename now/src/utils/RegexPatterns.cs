@@ -29,6 +29,15 @@ namespace LiveCaptionsTranslator.utils
         [GeneratedRegex(@"^(https?:\/\/)")]
         public static partial Regex HttpPrefix();
 
+        /// <summary>
+        /// Matches any URL scheme, for example "https://" or "file://".
+        ///
+        /// The scheme is kept apart from the path, because the "//" of
+        /// the scheme must not be treated as a redundant slash.
+        /// </summary>
+        [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:\/\/")]
+        public static partial Regex UrlScheme();
+
         [GeneratedRegex(@"\/{2,}")]
         public static partial Regex MultipleSlashes();
 

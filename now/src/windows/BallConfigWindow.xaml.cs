@@ -26,7 +26,7 @@ namespace LiveCaptionsTranslator
         public BallConfigWindow()
         {
             InitializeComponent();
-            Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
+            UiTheme.ApplyDark();
 
             EngineBox.ItemsSource = Translator.Setting.Configs.Keys;
             EngineBox.SelectedItem = Translator.Setting.ApiName;
@@ -42,12 +42,15 @@ namespace LiveCaptionsTranslator
             AsrSourceBox.SelectedIndex = Translator.Setting.AsrSource == "Loopback" ? 1 : 0;
 
             LoadVoices();
+            LoadSpeechEngine();
 
             PauseCheck.IsChecked = Translator.LogOnlyFlag;
             OverlayCheck.IsChecked = FloatingBallWindow.Overlay != null;
+            ClipboardCheck.IsChecked = Translator.Setting.ClipboardWatchEnabled;
 
             SpeechCheck.IsChecked = Translator.Setting.SpeechOutputEnabled;
             SpeechRateSlider.Value = Translator.Setting.SpeechRate;
+            SpeechAccentBox.SelectedIndex = Translator.Setting.SpeechAccent == "GB" ? 1 : 0;
 
             // Reflect the active translation mode.
             switch (Translator.Setting.TranslateMode)
@@ -82,18 +85,30 @@ namespace LiveCaptionsTranslator
         }
 
         /// <summary>
-        /// Fills the voice combo box with the installed speech voices.
+        /// Fills the voice combo box: the neural voices first (grouped
+        /// by accent and language), then the installed Windows voices.
         /// </summary>
         private void LoadVoices()
         {
             VoiceBox.Items.Clear();
             VoiceBox.Items.Add(new ComboBoxItem { Content = "自动匹配语言 (Auto)", Tag = string.Empty });
 
-            foreach (string voice in SpeechService.GetVoices())
-                VoiceBox.Items.Add(new ComboBoxItem { Content = voice, Tag = voice });
+            foreach (EdgeVoice voice in EdgeTts.Voices)
+                VoiceBox.Items.Add(new ComboBoxItem { Content = voice.Label, Tag = voice.Id });
 
-            string current = Translator.Setting.SpeechVoice;
-            int index = 1;
+            foreach (string voice in SpeechService.GetVoices())
+                VoiceBox.Items.Add(new ComboBoxItem { Content = "Windows: " + voice, Tag = voice });
+
+            SelectVoiceInBox(Translator.Setting.SpeechVoice);
+        }
+
+        /// <summary>
+        /// Marks the given voice in the combo box as selected, falling
+        /// back to "Auto" when it is unknown.
+        /// </summary>
+        private void SelectVoiceInBox(string current)
+        {
+            int index = 0;
             for (int i = 1; i < VoiceBox.Items.Count; i++)
             {
                 if (VoiceBox.Items[i] is ComboBoxItem item && item.Tag?.ToString() == current)
@@ -103,6 +118,47 @@ namespace LiveCaptionsTranslator
                 }
             }
             VoiceBox.SelectedIndex = index;
+        }
+
+        /// <summary>
+        /// Reflects the engine and accent settings in the combo boxes.
+        /// The voice list is rebuilt when the engine changes, so the
+        /// entries match what the engine can actually speak.
+        /// </summary>
+        private void LoadSpeechEngine()
+        {
+            SpeechEngineBox.Items.Clear();
+            SpeechEngineBox.Items.Add(new ComboBoxItem { Content = "神经网络 (自然，需联网)", Tag = "Edge" });
+            SpeechEngineBox.Items.Add(new ComboBoxItem { Content = "Windows 本地 (离线)", Tag = "Local" });
+            SpeechEngineBox.SelectedIndex = Translator.Setting.SpeechEngine == "Edge" ? 0 : 1;
+        }
+
+        private void SpeechEngineBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (initializing || SpeechEngineBox.SelectedItem is not ComboBoxItem item)
+                return;
+
+            Translator.Setting.SpeechEngine = item.Tag?.ToString() ?? "Local";
+
+            // An explicit voice of the other engine does not match the
+            // new one, so the picker falls back to "Auto".
+            string current = Translator.Setting.SpeechVoice;
+            bool matches = current.Length == 0 ||
+                (Translator.Setting.SpeechEngine == "Edge"
+                    ? EdgeTts.IsEdgeVoice(current)
+                    : !EdgeTts.IsEdgeVoice(current));
+            if (!matches)
+            {
+                Translator.Setting.SpeechVoice = string.Empty;
+                SelectVoiceInBox(string.Empty);
+            }
+        }
+
+        private void SpeechAccentBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (initializing || SpeechAccentBox.SelectedItem is not ComboBoxItem item)
+                return;
+            Translator.Setting.SpeechAccent = item.Tag?.ToString() ?? "US";
         }
 
         /// <summary>
@@ -197,6 +253,34 @@ namespace LiveCaptionsTranslator
             if (initializing || VoiceBox.SelectedItem is not ComboBoxItem item)
                 return;
             Translator.Setting.SpeechVoice = item.Tag?.ToString() ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Reads a short sample with the current engine, voice, accent
+        /// and rate, so the user can hear the difference before deciding.
+        /// </summary>
+        private void SpeechPreview_Click(object sender, RoutedEventArgs e)
+        {
+            var setting = Translator.Setting;
+            if (setting == null)
+                return;
+
+            // The English sample exercises the accent choice; when the
+            // target language is Chinese the Chinese sample is more
+            // representative.
+            bool chinese = setting.TargetLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            string sample = chinese ? "这是一段试听语音，翻译会自动朗读。" : "This is a preview of the natural neural voice.";
+
+            SpeechService.Speak(sample, setting.SpeechVoice, setting.SpeechRate);
+        }
+
+        private void ClipboardCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (initializing)
+                return;
+            // The property change is picked up by the application, which
+            // starts and stops the clipboard watcher accordingly.
+            Translator.Setting.ClipboardWatchEnabled = ClipboardCheck.IsChecked == true;
         }
 
         private void PauseCheck_Changed(object sender, RoutedEventArgs e)

@@ -5,9 +5,9 @@ namespace LiveCaptionsTranslator.utils
 {
     public static class UpdateUtil
     {
-        public const string GitHubRepoUrl = "https://github.com/SakiRinn/LiveCaptions-Translator";
-        public const string GitHubReleasesUrl = "https://github.com/SakiRinn/LiveCaptions-Translator/releases";
-        public const string GitHubLatestReleaseApi = "https://api.github.com/repos/SakiRinn/LiveCaptions-Translator/releases/latest";
+        public const string GitHubRepoUrl = "https://github.com/everything-ok/now";
+        public const string GitHubReleasesUrl = "https://github.com/everything-ok/now/releases";
+        public const string GitHubLatestReleaseApi = "https://api.github.com/repos/everything-ok/now/releases/latest";
 
         public static async Task<string> GetLatestVersion()
         {
@@ -17,7 +17,7 @@ namespace LiveCaptionsTranslator.utils
             {
                 Timeout = TimeSpan.FromSeconds(3)
             };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("LiveCaptions-Translator");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Now");
             var response = await client.GetStringAsync(apiUrl);
             using var doc = JsonDocument.Parse(response);
             var latestVersionRaw = doc.RootElement.GetProperty("tag_name").GetString();

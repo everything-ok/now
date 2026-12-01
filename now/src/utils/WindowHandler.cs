@@ -15,7 +15,10 @@ namespace LiveCaptionsTranslator.utils
             setting.WindowBounds[windowName] = Regex.Replace(
                 window.RestoreBounds.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 @"(\d+\.\d{1})\d+", "$1");
-            setting.Save();
+            // The window moves continuously while it is dragged, so the
+            // write is coalesced instead of hitting the disk on every
+            // mouse move.
+            Setting.ScheduleSave();
             return window.RestoreBounds;
         }
 

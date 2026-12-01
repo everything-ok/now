@@ -32,6 +32,17 @@ namespace LiveCaptionsTranslator.utils
             for (int i = 0; i < splits.Length; i++)
             {
                 splits[i] = splits[i].Trim();
+
+                // An empty segment (e.g. from two consecutive line breaks)
+                // has no last character to look at.
+                if (splits[i].Length == 0)
+                {
+                    if (i == splits.Length - 1)
+                        continue;
+                    splits[i] = " ";
+                    continue;
+                }
+
                 if (i == splits.Length - 1)
                     continue;
 
@@ -55,6 +66,56 @@ namespace LiveCaptionsTranslator.utils
                 (ch >= '\u31F0' && ch <= '\u31FF') ||   // Katakana Phonetic Extensions
                 (ch >= '\u3200' && ch <= '\u32FF') ||   // Enclosed CJ Letters and Months
                 (ch >= '\u3300' && ch <= '\u33FF');     // CJ Unit Symbols
+        }
+
+        /// <summary>
+        /// True when a recognised fragment carries no meaningful content.
+        ///
+        /// A live recognizer constantly emits fragments like "M." or
+        /// "N." - single letters it picked from breaths, clicks and
+        /// background sounds. Translating them floods the caption, the
+        /// history and above all the spoken channel with garbage that
+        /// interrupts every real sentence, so they are dropped before
+        /// they enter the pipeline.
+        ///
+        /// The rule is deliberately narrow: punctuation-only text and a
+        /// lone latin letter or digit are noise; everything else -
+        /// including genuinely short answers like "\u597D\u3002" or "OK" - is
+        /// kept, because cutting real speech would be worse than the
+        /// noise.
+        /// </summary>
+        public static bool IsNoiseFragment(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return true;
+
+            int cjkChars = 0;
+            int latinLetters = 0;
+            int digits = 0;
+
+            foreach (char c in text)
+            {
+                if (char.IsAsciiLetter(c))
+                    latinLetters++;
+                else if (char.IsDigit(c))
+                    digits++;
+                else if (c > 0x2E80 && !char.IsPunctuation(c) && !char.IsWhiteSpace(c) && !char.IsSymbol(c))
+                    cjkChars++;
+            }
+
+            if (cjkChars + latinLetters + digits == 0)
+                return true;   // punctuation and symbols only
+
+            // "M.", "N.", "x" - a single latin letter or a single digit
+            // is a recognised click or breath, not a word.
+            if (cjkChars == 0 && latinLetters + digits <= 1)
+                return true;
+
+            // A single CJK character ("\u597d\u3002") is kept: it is a plausible
+            // real answer, and cutting real speech would be worse than
+            // the noise it might be.
+
+            return false;
         }
 
         public static double Similarity(string text1, string text2)
@@ -100,16 +161,48 @@ namespace LiveCaptionsTranslator.utils
             return previous[len1];
         }
 
+        /// <summary>
+        /// Removes the redundant slashes of a URL and the trailing slash.
+        ///
+        /// Only the path is cleaned: the "//" behind the scheme belongs
+        /// to the scheme ("file:///C:/x" must not become "file:/C:/x"),
+        /// and the "//" of a host is meaningful too.
+        /// </summary>
         public static string NormalizeUrl(string url)
         {
-            var protocolMatch = RegexPatterns.HttpPrefix().Match(url);
+            if (string.IsNullOrEmpty(url))
+                return url;
+
+            var protocolMatch = RegexPatterns.UrlScheme().Match(url);
             string protocol = protocolMatch.Success ? protocolMatch.Value : "";
 
             string rest = url.Substring(protocol.Length);
-            rest = RegexPatterns.MultipleSlashes().Replace(rest, "/");
-            rest = rest.TrimEnd('/');
 
-            return protocol + rest;
+            // The part after the scheme can be "host/path" or, for a
+            // scheme without an authority, just a path. The authority
+            // is kept as it is, so that "http://host//a" becomes
+            // "http://host/a" and not "http:/host/a".
+            string authority = string.Empty;
+            string path = rest;
+            if (rest.StartsWith("//", StringComparison.Ordinal))
+            {
+                int pathStart = rest.IndexOf('/', 2);
+                if (pathStart < 0)
+                {
+                    authority = rest;
+                    path = string.Empty;
+                }
+                else
+                {
+                    authority = rest[..pathStart];
+                    path = rest[pathStart..];
+                }
+            }
+
+            path = RegexPatterns.MultipleSlashes().Replace(path, "/");
+            path = path.TrimEnd('/');
+
+            return protocol + authority + path;
         }
     }
 }

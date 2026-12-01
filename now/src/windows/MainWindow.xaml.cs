@@ -1,7 +1,6 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
-using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 
 using LiveCaptionsTranslator.utils;
@@ -18,15 +17,18 @@ namespace LiveCaptionsTranslator
         public MainWindow()
         {
             InitializeComponent();
-            ApplicationThemeManager.ApplySystemTheme();
+            UiTheme.ApplyDark();
 
-            Loaded += (s, e) =>
+            Loaded += async (s, e) =>
             {
-                SystemThemeWatcher.Watch(this, WindowBackdropType.Mica, true);
                 RootNavigation.Navigate(typeof(CaptionPage));
                 IsAutoHeight = true;
                 CheckForFirstUse();
-                CheckForUpdates();
+
+                // The update check talks to GitHub and can take a few
+                // seconds. It is awaited so that an exception in it cannot
+                // become an unobserved task exception.
+                await CheckForUpdates();
             };
 
             double screenWidth = SystemParameters.PrimaryScreenWidth;

@@ -14,21 +14,19 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.1" />
+    <PackageReference Include="CsvHelper" Version="33.0.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.1" />
+    <PackageReference Include="System.Speech" Version="8.0.0" />
   </ItemGroup>
 
+  <!-- The tests compile the *real* source files of the application.
+       Linking the files in as well would put a second copy of every
+       type into the test assembly: the tests would then validate the
+       copy instead of the code that actually ships, and a fix that was
+       applied to one of the two copies would silently not be tested. -->
   <ItemGroup>
-    <Compile Include="..\..\now\src\utils\CodeDetector.cs" Link="CodeDetector.cs" />
-    <Compile Include="..\..\now\src\utils\CaptureAggregator.cs" Link="CaptureAggregator.cs" />
-    <Compile Include="..\..\now\src\utils\TextUtil.cs" Link="TextUtil.cs" />
-    <Compile Include="..\..\now\src\utils\RegexPatterns.cs" Link="RegexPatterns.cs" />
-    <Compile Include="..\..\now\src\utils\StyleEnums.cs" Link="StyleEnums.cs" />
-    <Compile Include="..\..\now\src\utils\TextSanitizer.cs" Link="TextSanitizer.cs" />
-    <Compile Include="..\..\now\src\utils\LanguageDetector.cs" Link="LanguageDetector.cs" />
-    <Compile Include="..\..\now\src\utils\LocalApiServer.cs" Link="LocalApiServer.cs" />
-    <Compile Include="..\..\now\src\utils\ClipboardWatcher.cs" Link="ClipboardWatcher.cs" />
-    <Compile Include="..\..\now\src\utils\SelectionReader.cs" Link="SelectionReader.cs" />
-    <Compile Include="..\..\now\src\models\SentenceExtractor.cs" Link="SentenceExtractor.cs" />
+    <ProjectReference Include="..\..\now\LiveCaptionsTranslator.csproj" />
   </ItemGroup>
 
 </Project>

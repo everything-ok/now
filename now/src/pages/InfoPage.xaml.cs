@@ -1,8 +1,8 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Controls;
 using System.Windows.Navigation;
-using Wpf.Ui.Appearance;
+using LiveCaptionsTranslator.utils;
 
 namespace LiveCaptionsTranslator
 {
@@ -13,7 +13,7 @@ namespace LiveCaptionsTranslator
         public InfoPage()
         {
             InitializeComponent();
-            ApplicationThemeManager.ApplySystemTheme();
+            UiTheme.ApplyDark();
             var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString();
             Version.Text = version;
 

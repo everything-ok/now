@@ -39,9 +39,9 @@ namespace LiveCaptionsTranslator.Tests
         public async Task Post_TranslatesRequestBody()
         {
             using var client = new HttpClient();
-            var content = new StringContent("hello world", Encoding.UTF8, "text/plain");
 
-            var response = await client.PostAsync($"http://127.0.0.1:{_server.Port}/", content);
+            var response = await client.SendAsync(
+                MakeAuthorizedRequest(HttpMethod.Post, $"http://127.0.0.1:{_server.Port}/", "hello world"));
             string body = await response.Content.ReadAsStringAsync();
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -52,9 +52,9 @@ namespace LiveCaptionsTranslator.Tests
         public async Task Post_TranslateEndpointWorksToo()
         {
             using var client = new HttpClient();
-            var content = new StringContent("another phrase", Encoding.UTF8, "text/plain");
 
-            var response = await client.PostAsync($"http://127.0.0.1:{_server.Port}/translate", content);
+            var response = await client.SendAsync(
+                MakeAuthorizedRequest(HttpMethod.Post, $"http://127.0.0.1:{_server.Port}/translate", "another phrase"));
             string body = await response.Content.ReadAsStringAsync();
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -62,7 +62,33 @@ namespace LiveCaptionsTranslator.Tests
         }
 
         [Fact]
-        public async Task Get_HealthReturnsOk()
+        public async Task Post_WithoutTokenIsRejected()
+        {
+            using var client = new HttpClient();
+            var content = new StringContent("hello world", Encoding.UTF8, "text/plain");
+
+            var response = await client.PostAsync($"http://127.0.0.1:{_server.Port}/", content);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task Post_WithWrongTokenIsRejected()
+        {
+            using var client = new HttpClient();
+            var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_server.Port}/")
+            {
+                Content = new StringContent("hello world", Encoding.UTF8, "text/plain")
+            };
+            request.Headers.Add(LocalApiServer.TokenHeader, "not-the-token");
+
+            var response = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task Get_HealthDoesNotNeedAToken()
         {
             using var client = new HttpClient();
 
@@ -85,11 +111,24 @@ namespace LiveCaptionsTranslator.Tests
         public async Task Post_EmptyBodyReturns400()
         {
             using var client = new HttpClient();
-            var content = new StringContent("", Encoding.UTF8, "text/plain");
 
-            var response = await client.PostAsync($"http://127.0.0.1:{_server.Port}/", content);
+            var response = await client.SendAsync(
+                MakeAuthorizedRequest(HttpMethod.Post, $"http://127.0.0.1:{_server.Port}/", ""));
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        /// <summary>
+        /// Builds a request that carries the access token.
+        /// </summary>
+        private HttpRequestMessage MakeAuthorizedRequest(HttpMethod method, string url, string body)
+        {
+            var request = new HttpRequestMessage(method, url)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "text/plain")
+            };
+            request.Headers.Add(LocalApiServer.TokenHeader, _server.AccessToken);
+            return request;
         }
 
         [Fact]

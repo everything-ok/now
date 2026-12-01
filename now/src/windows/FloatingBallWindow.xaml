@@ -167,7 +167,6 @@
                 MouseLeftButtonDown="Ball_MouseLeftButtonDown"
                 MouseLeftButtonUp="Ball_MouseLeftButtonUp"
                 MouseMove="BallRoot_MouseMove"
-                MouseEnter="BallRoot_MouseEnter"
                 MouseRightButtonDown="Ball_MouseRightButtonDown"
                 MouseRightButtonUp="Ball_MouseRightButtonUp">
 
@@ -271,86 +270,6 @@
                     Text="已暂停" />
             </Border>
 
-            <!--
-                The action row: the mode switch. It stays visible,
-                because a hidden control is a control the user never
-                finds.
-            -->
-            <StackPanel
-                x:Name="BallActions"
-                Margin="0,8,0,0"
-                HorizontalAlignment="Center"
-                Orientation="Horizontal"
-                IsHitTestVisible="True">
-                <!--
-                    The mode switch. The icon shows the active mode, so
-                    the user does not have to open the panel to find out
-                    what is running: a "T" for text, a microphone for
-                    voice, and both together for "both".
-                -->
-                <Button
-                    x:Name="ModeButton"
-                    Width="30"
-                    Height="30"
-                    Background="#B01C1C1E"
-                    BorderThickness="0"
-                    Click="ModeButton_Click"
-                    Cursor="Hand"
-                    Foreground="White"
-                    ToolTip="切换翻译模式：文字 / 语音 / 全部">
-                    <Canvas Width="24" Height="24">
-                        <!--
-                            Text mode: three horizontal lines, the
-                            universal "text" glyph. A letter would still
-                            read as a word, so lines are used instead.
-                        -->
-                        <Path
-                            x:Name="ModeIconText"
-                            Canvas.Left="3"
-                            Canvas.Top="6"
-                            Width="18"
-                            Height="12"
-                            Fill="White"
-                            Stretch="Uniform"
-                            Data="M 0,0 L 18,0 L 18,3 L 0,3 Z M 0,4.5 L 13,4.5 L 13,7.5 L 0,7.5 Z M 0,9 L 18,9 L 18,12 L 0,12 Z" />
-
-                        <!-- Voice mode: a microphone. -->
-                        <Path
-                            x:Name="ModeIconMic"
-                            Canvas.Left="5"
-                            Canvas.Top="4"
-                            Width="14"
-                            Height="16"
-                            Fill="White"
-                            Stretch="Uniform"
-                            Data="M 7,0 C 4.8,0 3,1.9 3,4.2 L 3,7 C 3,9.3 4.8,11.2 7,11.2 C 9.2,11.2 11,9.3 11,7 L 11,4.2 C 11,1.9 9.2,0 7,0 Z M 1.5,6.5 L 1.5,7.8 C 1.5,10.5 3.6,12.8 6,13 L 6,14.3 L 8,14.3 L 8,13 C 10.4,12.8 12.5,10.5 12.5,7.8 L 12.5,6.5 L 10.8,6.5 L 10.8,7.8 C 10.8,9.5 9.1,11 7,11 C 4.9,11 3.2,9.5 3.2,7.8 L 3.2,6.5 Z" />
-
-                        <!--
-                            Both modes: the two icons side by side. The
-                            text part is a pair of lines, so no letter is
-                            used anywhere.
-                        -->
-                        <Path
-                            x:Name="ModeIconBothText"
-                            Canvas.Left="0"
-                            Canvas.Top="8"
-                            Width="11"
-                            Height="9"
-                            Fill="White"
-                            Stretch="Uniform"
-                            Data="M 0,0 L 11,0 L 11,2.4 L 0,2.4 Z M 0,3.3 L 11,3.3 L 11,5.7 L 0,5.7 Z M 0,6.6 L 11,6.6 L 11,9 L 0,9 Z" />
-                        <Path
-                            x:Name="ModeIconBothMic"
-                            Canvas.Left="13"
-                            Canvas.Top="4"
-                            Width="11"
-                            Height="14"
-                            Fill="White"
-                            Stretch="Uniform"
-                            Data="M 5.5,0 C 3.7,0 2.3,1.6 2.3,3.4 L 2.3,5.7 C 2.3,7.5 3.7,9.1 5.5,9.1 C 7.3,9.1 8.7,7.5 8.7,5.7 L 8.7,3.4 C 8.7,1.6 7.3,0 5.5,0 Z M 1.2,5.4 L 1.2,6.4 C 1.2,8.5 2.9,10.3 4.8,10.5 L 4.8,11.5 L 6.2,11.5 L 6.2,10.5 C 8.1,10.3 9.8,8.5 9.8,6.4 L 9.8,5.4 L 8.4,5.4 L 8.4,6.4 C 8.4,7.7 7.1,8.8 5.5,8.8 C 3.9,8.8 2.6,7.7 2.6,6.4 L 2.6,5.4 Z" />
-                    </Canvas>
-                </Button>
-            </StackPanel>
         </StackPanel>
     </Grid>
 </Window>

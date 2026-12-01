@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 
 using LiveCaptionsTranslator.apis;
@@ -22,12 +21,11 @@ namespace LiveCaptionsTranslator
         public SettingWindow()
         {
             InitializeComponent();
-            ApplicationThemeManager.ApplySystemTheme();
+            UiTheme.ApplyDark();
             DataContext = Translator.Setting;
 
             Loaded += (sender, args) =>
             {
-                SystemThemeWatcher.Watch(this, WindowBackdropType.Mica, true);
                 Initialize();
                 SelectButton(PromptButton);
             };

@@ -84,7 +84,17 @@ namespace LiveCaptionsTranslator.models
             get => string.IsNullOrEmpty(TranslatedCaption) ? DisplayTranslatedCaption : TranslatedCaption;
         }
 
-        public Queue<TranslationHistoryEntry> Contexts { get; } = new(MAX_CONTEXTS);
+        /// <summary>
+        /// The recent translations that form the context for the next
+        /// translation.
+        ///
+        /// The queue is read from the UI thread (the log cards) and
+        /// written from the translation callback, so it must be thread
+        /// safe. A plain Queue&lt;T&gt; is not: Enqueue replaces the
+        /// internal array when the queue grows, which invalidates a
+        /// concurrent enumerator.
+        /// </summary>
+        public ContextQueue Contexts { get; } = new(MAX_CONTEXTS);
 
         public IEnumerable<TranslationHistoryEntry> AwareContexts => GetPreviousContexts(Translator.Setting.NumContexts);
         public string AwareContextsCaption => GetPreviousText(Translator.Setting.NumContexts, TextType.Caption);
@@ -156,11 +166,17 @@ namespace LiveCaptionsTranslator.models
 
         public string GetPreviousText(int count, TextType textType)
         {
-            if (count <= 0 || Contexts.Count == 0)
+            if (count <= 0)
                 return string.Empty;
 
-            var prev = Contexts
-                .Reverse().Take(count).Reverse()
+            var snapshot = Contexts.ToList();
+            if (snapshot.Count == 0)
+                return string.Empty;
+
+            // The last "count" entries, oldest first.
+            var selected = snapshot.Skip(Math.Max(0, snapshot.Count - count)).ToList();
+
+            var prev = selected
                 .Select(entry => entry == null || string.CompareOrdinal(entry.TranslatedText, "N/A") == 0 ||
                                  entry.TranslatedText.Contains("[ERROR]") || entry.TranslatedText.Contains("[WARNING]") ?
                     "" : (textType == TextType.Caption ? entry.SourceText : entry.TranslatedText))
@@ -188,11 +204,15 @@ namespace LiveCaptionsTranslator.models
 
         public IEnumerable<TranslationHistoryEntry> GetPreviousContexts(int count)
         {
-            if (count <= 0 || Contexts.Count == 0)
+            if (count <= 0)
                 return [];
 
-            return Contexts
-                .Reverse().Take(count).Reverse()
+            var snapshot = Contexts.ToList();
+            if (snapshot.Count == 0)
+                return [];
+
+            // The last "count" entries, oldest first.
+            return snapshot.Skip(Math.Max(0, snapshot.Count - count))
                 .Where(entry => entry != null && string.CompareOrdinal(entry.TranslatedText, "N/A") != 0 &&
                                 !entry.TranslatedText.Contains("[ERROR]") &&
                                 !entry.TranslatedText.Contains("[WARNING]"));

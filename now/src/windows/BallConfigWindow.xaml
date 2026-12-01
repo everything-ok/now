@@ -6,13 +6,16 @@
     Title="Now - 配置"
     Width="440"
     MinWidth="440"
+    ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+    ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}"
     Background="{DynamicResource ApplicationBackgroundBrush}"
     ExtendsContentIntoTitleBar="True"
     ResizeMode="CanResizeWithGrip"
     SizeToContent="Height"
     Topmost="True"
     WindowBackdropType="Mica"
-    WindowStartupLocation="Manual">
+    WindowStartupLocation="Manual"
+    WindowStyle="None">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -22,44 +25,29 @@
 
         <ui:TitleBar
             Grid.Row="0"
-            Height="34"
+            Height="27"
             ShowMaximize="False"
             ShowMinimize="False">
             <ui:TitleBar.Header>
-                <ui:TextBlock VerticalAlignment="Center">LiveCaptions Translator</ui:TextBlock>
+                <ui:TextBlock Padding="15,0,0,0" VerticalAlignment="Center">Now - 配置面板</ui:TextBlock>
             </ui:TitleBar.Header>
         </ui:TitleBar>
 
         <ScrollViewer
             Grid.Row="1"
-            MaxHeight="580"
+            MaxHeight="620"
             VerticalScrollBarVisibility="Auto">
-            <Grid Margin="18,12,18,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <StackPanel Margin="14,6,14,14">
 
-                <!-- ===== Translation mode ===== -->
-                <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,4">
+                <!-- ===== 翻译模式 ===== -->
+                <StackPanel Margin="0,2,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Translate Mode" />
+                        <TextBlock Margin="2.5,0,0,5" Text="翻译模式 / Mode" />
                         <Button
                             x:Name="ModeInfo"
                             Width="15"
                             Height="15"
-                            Margin="-5,-3,0,0"
+                            Margin="4,-2,0,0"
                             Padding="0"
                             Background="Transparent"
                             BorderThickness="0"
@@ -69,28 +57,28 @@
                         </Button>
                         <ui:Flyout x:Name="ModeInfoFlyout">
                             <TextBlock Width="300" TextWrapping="Wrap">
-                                <Run FontWeight="DemiBold" Text="Choose what gets translated." />
-                                <Run Text=" Text copies or selections are translated automatically. Voice recognises the microphone and system audio. Both runs the two together." />
+                                <Run FontWeight="DemiBold" Text="选择翻译什么。" />
+                                <Run Text="文字：复制或选中的文字自动翻译。语音：麦克风与系统声音实时识别。全部：两者同时进行。" />
                             </TextBlock>
                         </ui:Flyout>
                     </StackPanel>
-                    <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                    <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
                         <RadioButton
                             x:Name="ModeText"
-                            Margin="0,0,16,0"
+                            Margin="0,0,18,0"
                             Checked="Mode_Checked"
-                            Content="Text"
+                            Content="文字"
                             GroupName="TranslateMode" />
                         <RadioButton
                             x:Name="ModeVoice"
-                            Margin="0,0,16,0"
+                            Margin="0,0,18,0"
                             Checked="Mode_Checked"
-                            Content="Voice"
+                            Content="语音"
                             GroupName="TranslateMode" />
                         <RadioButton
                             x:Name="ModeBoth"
                             Checked="Mode_Checked"
-                            Content="Both"
+                            Content="全部"
                             GroupName="TranslateMode" />
                     </StackPanel>
                     <TextBlock
@@ -98,57 +86,19 @@
                         Margin="2.5,6,0,0"
                         FontSize="12"
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                        Text="Text: copied or selected text is translated automatically. Voice: the microphone and system audio are recognised. Both: the two run together."
+                        Text="文字：复制即翻译　语音：说话即翻译　全部：同时进行"
                         TextWrapping="Wrap" />
                 </StackPanel>
 
-                <!-- ===== Engine ===== -->
-                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,14,0,4">
+                <!-- ===== 目标语言 ===== -->
+                <StackPanel Margin="0,14,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Translate API" />
-                        <Button
-                            x:Name="EngineInfo"
-                            Width="15"
-                            Height="15"
-                            Margin="-5,-3,0,0"
-                            Padding="0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            MouseEnter="EngineInfo_MouseEnter"
-                            MouseLeave="EngineInfo_MouseLeave">
-                            <ui:SymbolIcon Symbol="Info16" />
-                        </Button>
-                        <ui:Flyout x:Name="EngineInfoFlyout">
-                            <TextBlock Width="300" TextWrapping="Wrap">
-                                <Run FontWeight="DemiBold" Text="Pick the translation engine." />
-                                <Run Text=" Except for Google and Google2, all other engines need their API details filled in before they can be used." />
-                            </TextBlock>
-                        </ui:Flyout>
-                    </StackPanel>
-                    <DockPanel Margin="0,4,0,0">
-                        <ui:Button
-                            Width="90"
-                            Margin="8,0,0,0"
-                            Click="ApiSetting_Click"
-                            Content="Open" />
-                        <ComboBox
-                            x:Name="EngineBox"
-                            Height="30"
-                            Padding="10,4,10,7"
-                            FontSize="13.3"
-                            SelectionChanged="EngineBox_SelectionChanged" />
-                    </DockPanel>
-                </StackPanel>
-
-                <!-- ===== Target language ===== -->
-                <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,14,0,4">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Target Language" />
+                        <TextBlock Margin="2.5,0,0,5" Text="目标语言 / Language" />
                         <Button
                             x:Name="LangInfo"
                             Width="15"
                             Height="15"
-                            Margin="-5,-3,0,0"
+                            Margin="4,-2,0,0"
                             Padding="0"
                             Background="Transparent"
                             BorderThickness="0"
@@ -158,14 +108,12 @@
                         </Button>
                         <ui:Flyout x:Name="LangInfoFlyout">
                             <TextBlock Width="330" TextWrapping="Wrap">
-                                <Run FontWeight="DemiBold" Text="The language the translation is written in." />
-                                <Run Text=" You can type a BCP 47 language tag in the field to use a language that is not listed." />
-                                <Run FontWeight="Bold" Text="&#x0A;&#x0A;Note:" />
-                                <Run Text="Some engines (such as DeepL) define the target language in a different way, see their own docs." />
+                                <Run FontWeight="DemiBold" Text="译文使用的语言。" />
+                                <Run Text=" 可直接输入 BCP 47 标签（如 ja-JP）使用列表之外的语言。" />
                             </TextBlock>
                         </ui:Flyout>
                     </StackPanel>
-                    <DockPanel Margin="0,4,0,0">
+                    <DockPanel Margin="0,2,0,0">
                         <ui:TextBox
                             x:Name="CustomLangBox"
                             Width="130"
@@ -173,7 +121,7 @@
                             Padding="10,4,10,7"
                             LostFocus="CustomLang_LostFocus"
                             PlaceholderText="ja-JP"
-                            ToolTip="Custom BCP 47 language tag, e.g. ja-JP" />
+                            ToolTip="自定义 BCP 47 语言标签，如 ja-JP" />
                         <ComboBox
                             x:Name="LangBox"
                             Height="30"
@@ -184,215 +132,322 @@
                     </DockPanel>
                 </StackPanel>
 
-                <!-- ===== Audio source ===== -->
-                <StackPanel x:Name="AsrSourcePanel" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,14,0,4">
+                <!-- ===== 翻译引擎 ===== -->
+                <StackPanel Margin="0,14,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Audio Source" />
+                        <TextBlock Margin="2.5,0,0,5" Text="翻译引擎 / Engine" />
                         <Button
-                            x:Name="AsrSourceInfo"
+                            x:Name="EngineInfo"
                             Width="15"
                             Height="15"
-                            Margin="-5,-3,0,0"
+                            Margin="4,-2,0,0"
                             Padding="0"
                             Background="Transparent"
                             BorderThickness="0"
-                            MouseEnter="AsrSourceInfo_MouseEnter"
-                            MouseLeave="AsrSourceInfo_MouseLeave">
+                            MouseEnter="EngineInfo_MouseEnter"
+                            MouseLeave="EngineInfo_MouseLeave">
                             <ui:SymbolIcon Symbol="Info16" />
                         </Button>
-                        <ui:Flyout x:Name="AsrSourceInfoFlyout">
-                            <TextBlock Width="330" TextWrapping="Wrap" Text="Only for local speech recognition. Mic captures your microphone; Loopback captures the audio currently playing on this device (e.g. meetings, videos, games)." />
-                        </ui:Flyout>
-                    </StackPanel>
-                    <ComboBox
-                        x:Name="AsrSourceBox"
-                        Height="30"
-                        Padding="10,4,10,7"
-                        FontSize="13.3"
-                        SelectionChanged="AsrSourceBox_SelectionChanged">
-                        <ComboBoxItem Content="Mic" Tag="Mic" />
-                        <ComboBoxItem Content="Loopback" Tag="Loopback" />
-                    </ComboBox>
-                </StackPanel>
-
-                <!-- ===== Live caption card ===== -->
-                <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,14,0,4">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Live Caption Card" />
-                        <Button
-                            x:Name="CardInfo"
-                            Width="15"
-                            Height="15"
-                            Margin="-5,-3,0,0"
-                            Padding="0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            MouseEnter="CardInfo_MouseEnter"
-                            MouseLeave="CardInfo_MouseLeave">
-                            <ui:SymbolIcon Symbol="Info16" />
-                        </Button>
-                        <ui:Flyout x:Name="CardInfoFlyout">
-                            <TextBlock Width="320" TextWrapping="Wrap">
-                                <Run FontWeight="DemiBold" Text="How long the translation card stays on screen." />
-                                <Run Text=" The time is derived from the length of the translation: a short sentence is shown for a few seconds, a long passage for as long as it takes to read it." />
-                                <Run FontWeight="Bold" Text="&#x0A;&#x0A;Note:" />
-                                <Run Text="Click the card to pin it, so it stays until you click again." />
+                        <ui:Flyout x:Name="EngineInfoFlyout">
+                            <TextBlock Width="300" TextWrapping="Wrap">
+                                <Run FontWeight="DemiBold" Text="选择翻译服务。" />
+                                <Run Text="除 Google / Google2 外，其它引擎需先填入 API 信息（点 Open 设置）。" />
                             </TextBlock>
                         </ui:Flyout>
                     </StackPanel>
-
-                    <StackPanel Margin="0,4,0,0">
-                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="Seconds per line" />
-                        <Slider
-                            Width="260"
-                            Margin="0,2,0,0"
-                            HorizontalAlignment="Left"
-                            AutoToolTipPlacement="TopLeft"
-                            AutoToolTipPrecision="1"
-                            Maximum="6"
-                            Minimum="0.5"
-                            TickFrequency="0.5"
-                            Value="{Binding CaptionSecondsPerLine, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    </StackPanel>
-
-                    <StackPanel Margin="0,8,0,0">
-                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="Minimum seconds" />
-                        <Slider
-                            Width="260"
-                            Margin="0,2,0,0"
-                            HorizontalAlignment="Left"
-                            AutoToolTipPlacement="TopLeft"
-                            AutoToolTipPrecision="0"
-                            Maximum="30"
-                            Minimum="1"
-                            Value="{Binding CaptionMinimumSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    </StackPanel>
-
-                    <StackPanel Margin="0,8,0,0">
-                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="Maximum seconds" />
-                        <Slider
-                            Width="260"
-                            Margin="0,2,0,0"
-                            HorizontalAlignment="Left"
-                            AutoToolTipPlacement="TopLeft"
-                            AutoToolTipPrecision="0"
-                            Maximum="180"
-                            Minimum="5"
-                            Value="{Binding CaptionMaximumSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    </StackPanel>
+                    <DockPanel Margin="0,2,0,0">
+                        <ui:Button
+                            Width="90"
+                            DockPanel.Dock="Right"
+                            Margin="8,0,0,0"
+                            Click="ApiSetting_Click"
+                            Content="API 设置" />
+                        <ComboBox
+                            x:Name="EngineBox"
+                            Height="30"
+                            Padding="10,4,10,7"
+                            FontSize="13.3"
+                            SelectionChanged="EngineBox_SelectionChanged" />
+                    </DockPanel>
                 </StackPanel>
 
-                <!-- ===== Speech output ===== -->
-                <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,14,0,4">
+                <!-- ===== 快捷功能 ===== -->
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Margin="2.5,0,0,5" Text="快捷功能 / Quick" />
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Margin="2.5,0,0,5" Text="Speak Translation" />
-                        <Button
-                            x:Name="SpeechInfo"
-                            Width="15"
-                            Height="15"
-                            Margin="-5,-3,0,0"
-                            Padding="0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            MouseEnter="SpeechInfo_MouseEnter"
-                            MouseLeave="SpeechInfo_MouseLeave">
-                            <ui:SymbolIcon Symbol="Info16" />
-                        </Button>
-                        <ui:Flyout x:Name="SpeechInfoFlyout">
-                            <TextBlock Width="320" TextWrapping="Wrap">
-                                <Run FontWeight="DemiBold" Text="Read the translation out loud." />
-                                <Run Text=" The Windows speech engine reads every new translation, so a long passage does not have to be read before it fades away." />
-                            </TextBlock>
-                        </ui:Flyout>
-                    </StackPanel>
-                    <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                        <ui:ToggleSwitch
+                            x:Name="ClipboardCheck"
+                            Width="90"
+                            Height="30"
+                            Padding="10,4,10,7"
+                            OffContent="Off"
+                            OnContent="On"
+                            Checked="ClipboardCheck_Changed"
+                            Unchecked="ClipboardCheck_Changed" />
+                        <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="复制即翻译" />
                         <ui:ToggleSwitch
                             x:Name="SpeechCheck"
                             Width="90"
                             Height="30"
+                            Margin="22,0,0,0"
                             Padding="10,4,10,7"
                             OffContent="Off"
                             OnContent="On"
                             Checked="SpeechCheck_Changed"
                             Unchecked="SpeechCheck_Changed" />
-                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="朗读译文" />
-                    </StackPanel>
-                    <DockPanel Margin="0,10,0,0">
-                        <ui:TextBlock
-                            Width="120"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                            Text="语速 / Rate" />
-                        <Slider
-                            x:Name="SpeechRateSlider"
-                            Width="240"
-                            HorizontalAlignment="Left"
-                            AutoToolTipPlacement="TopLeft"
-                            AutoToolTipPrecision="0"
-                            Maximum="10"
-                            Minimum="-10"
-                            ValueChanged="SpeechRateSlider_ValueChanged" />
-                    </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <ui:TextBlock
-                            Width="120"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                            Text="语音 / Voice" />
-                        <ComboBox
-                            x:Name="VoiceBox"
-                            MaxWidth="240"
+                        <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="朗读译文" />
+                        <ui:Button
+                            x:Name="SpeechPreviewButton"
+                            Width="72"
                             Height="30"
-                            Padding="10,4,10,7"
-                            FontSize="13.3"
-                            HorizontalAlignment="Left"
-                            SelectionChanged="VoiceBox_SelectionChanged" />
-                    </DockPanel>
-                </StackPanel>
-
-                <!-- ===== Features ===== -->
-                <StackPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,14,0,4">
-                    <TextBlock Margin="2.5,0,0,5" Text="Features" />
-                    <StackPanel Orientation="Horizontal">
+                            Margin="18,0,0,0"
+                            Click="SpeechPreview_Click"
+                            Content="试听" />
                         <ui:ToggleSwitch
                             x:Name="PauseCheck"
                             Width="90"
                             Height="30"
+                            Margin="18,0,0,0"
                             Padding="10,4,10,7"
                             OffContent="Off"
                             OnContent="On"
                             Checked="PauseCheck_Changed"
                             Unchecked="PauseCheck_Changed" />
-                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="暂停翻译" />
-                        <ui:ToggleSwitch
-                            x:Name="OverlayCheck"
-                            Width="90"
-                            Height="30"
-                            Margin="24,0,0,0"
-                            Padding="10,4,10,7"
-                            OffContent="Off"
-                            OnContent="On"
-                            Checked="OverlayCheck_Changed"
-                            Unchecked="OverlayCheck_Changed" />
-                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="悬浮字幕窗" />
+                        <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="暂停翻译" />
                     </StackPanel>
+                    <TextBlock
+                        Margin="2.5,6,0,0"
+                        FontSize="12"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="复制任意文字（Ctrl+C）即自动翻译并朗读；语音翻译随声音实时进行。"
+                        TextWrapping="Wrap" />
                 </StackPanel>
 
+                <!-- ===== 朗读设置（折叠） ===== -->
+                <ui:CardExpander Margin="0,14,0,0" IsExpanded="False">
+                    <ui:CardExpander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="朗读设置 / Voice" />
+                            <Button
+                                x:Name="SpeechInfo"
+                                Width="15"
+                                Height="15"
+                                Margin="6,0,0,0"
+                                Padding="0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                MouseEnter="SpeechInfo_MouseEnter"
+                                MouseLeave="SpeechInfo_MouseLeave">
+                                <ui:SymbolIcon Symbol="Info16" />
+                            </Button>
+                            <ui:Flyout x:Name="SpeechInfoFlyout">
+                                <TextBlock Width="320" TextWrapping="Wrap">
+                                    <Run FontWeight="DemiBold" Text="朗读的声音细节。" />
+                                    <Run Text="神经网络引擎（Edge 语音）自然、支持美音/英音，需联网；Windows 本地引擎离线可用但发音较机械。断网自动回退。" />
+                                </TextBlock>
+                            </ui:Flyout>
+                        </StackPanel>
+                    </ui:CardExpander.Header>
+                    <StackPanel Margin="0,4,0,6">
+                        <DockPanel>
+                            <ui:TextBlock
+                                Width="110"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="引擎 / Engine" />
+                            <ComboBox
+                                x:Name="SpeechEngineBox"
+                                Width="240"
+                                Height="30"
+                                Padding="10,4,10,7"
+                                FontSize="13.3"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="SpeechEngineBox_SelectionChanged" />
+                        </DockPanel>
+                        <DockPanel Margin="0,8,0,0">
+                            <ui:TextBlock
+                                Width="110"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="口音 / Accent" />
+                            <ComboBox
+                                x:Name="SpeechAccentBox"
+                                Width="240"
+                                Height="30"
+                                Padding="10,4,10,7"
+                                FontSize="13.3"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="SpeechAccentBox_SelectionChanged">
+                                <ComboBoxItem Content="美音 (US)" Tag="US" />
+                                <ComboBoxItem Content="英音 (UK)" Tag="GB" />
+                            </ComboBox>
+                        </DockPanel>
+                        <DockPanel Margin="0,8,0,0">
+                            <ui:TextBlock
+                                Width="110"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="语速 / Rate" />
+                            <Slider
+                                x:Name="SpeechRateSlider"
+                                Width="240"
+                                HorizontalAlignment="Left"
+                                AutoToolTipPlacement="TopLeft"
+                                AutoToolTipPrecision="0"
+                                Maximum="10"
+                                Minimum="-10"
+                                ValueChanged="SpeechRateSlider_ValueChanged" />
+                        </DockPanel>
+                        <DockPanel Margin="0,8,0,0">
+                            <ui:TextBlock
+                                Width="110"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="语音 / Voice" />
+                            <ComboBox
+                                x:Name="VoiceBox"
+                                MaxWidth="240"
+                                Height="30"
+                                Padding="10,4,10,7"
+                                FontSize="13.3"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="VoiceBox_SelectionChanged" />
+                        </DockPanel>
+                    </StackPanel>
+                </ui:CardExpander>
+
+                <!-- ===== 高级选项（折叠） ===== -->
+                <ui:CardExpander Margin="0,10,0,0" IsExpanded="False">
+                    <ui:CardExpander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="高级选项 / Advanced" />
+                            <Button
+                                x:Name="CardInfo"
+                                Width="15"
+                                Height="15"
+                                Margin="6,0,0,0"
+                                Padding="0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                MouseEnter="CardInfo_MouseEnter"
+                                MouseLeave="CardInfo_MouseLeave">
+                                <ui:SymbolIcon Symbol="Info16" />
+                            </Button>
+                            <ui:Flyout x:Name="CardInfoFlyout">
+                                <TextBlock Width="320" TextWrapping="Wrap">
+                                    <Run FontWeight="DemiBold" Text="音频来源与字幕卡片。" />
+                                    <Run Text="音频来源选择麦克风或系统声音；字幕卡片显示时长按译文长度计算，点击卡片可固定。" />
+                                </TextBlock>
+                            </ui:Flyout>
+                        </StackPanel>
+                    </ui:CardExpander.Header>
+                    <StackPanel Margin="0,4,0,6">
+                        <!-- 音频来源 -->
+                        <StackPanel x:Name="AsrSourcePanel">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:TextBlock
+                                    Width="110"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    Text="音频来源 / Source" />
+                                <Button
+                                    x:Name="AsrSourceInfo"
+                                    Width="15"
+                                    Height="15"
+                                    Margin="4,0,0,0"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    MouseEnter="AsrSourceInfo_MouseEnter"
+                                    MouseLeave="AsrSourceInfo_MouseLeave">
+                                    <ui:SymbolIcon Symbol="Info16" />
+                                </Button>
+                                <ui:Flyout x:Name="AsrSourceInfoFlyout">
+                                    <TextBlock Width="330" TextWrapping="Wrap" Text="Mic = 麦克风；Loopback = 系统正在播放的声音（会议/视频/游戏）。" />
+                                </ui:Flyout>
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="AsrSourceBox"
+                                Width="240"
+                                Height="30"
+                                Margin="8,6,0,0"
+                                Padding="10,4,10,7"
+                                FontSize="13.3"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="AsrSourceBox_SelectionChanged">
+                                <ComboBoxItem Content="麦克风 (Mic)" Tag="Mic" />
+                                <ComboBoxItem Content="系统声音 (Loopback)" Tag="Loopback" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <!-- 字幕卡片 -->
+                        <StackPanel Margin="0,14,0,0">
+                            <ui:TextBlock
+                                Margin="8,0,0,2"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="字幕卡片时长（每行秒数 / 最短 / 最长）" />
+                            <StackPanel Margin="8,0,0,0" Orientation="Horizontal">
+                                <Slider
+                                    Width="110"
+                                    AutoToolTipPlacement="TopLeft"
+                                    AutoToolTipPrecision="1"
+                                    Maximum="6"
+                                    Minimum="0.5"
+                                    TickFrequency="0.5"
+                                    Value="{Binding CaptionSecondsPerLine, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Slider
+                                    Width="110"
+                                    Margin="10,0,0,0"
+                                    AutoToolTipPlacement="TopLeft"
+                                    AutoToolTipPrecision="0"
+                                    Maximum="30"
+                                    Minimum="1"
+                                    Value="{Binding CaptionMinimumSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Slider
+                                    Width="110"
+                                    Margin="10,0,0,0"
+                                    AutoToolTipPlacement="TopLeft"
+                                    AutoToolTipPrecision="0"
+                                    Maximum="180"
+                                    Minimum="5"
+                                    Value="{Binding CaptionMaximumSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 悬浮字幕窗 -->
+                        <StackPanel Margin="0,14,0,0" Orientation="Horizontal">
+                            <ui:ToggleSwitch
+                                x:Name="OverlayCheck"
+                                Width="90"
+                                Height="30"
+                                Padding="10,4,10,7"
+                                OffContent="Off"
+                                OnContent="On"
+                                Checked="OverlayCheck_Changed"
+                                Unchecked="OverlayCheck_Changed" />
+                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="悬浮字幕窗" />
+                        </StackPanel>
+                    </StackPanel>
+                </ui:CardExpander>
+
                 <!-- ===== Footer ===== -->
-                <StackPanel Grid.Row="7" Grid.ColumnSpan="2" Margin="0,18,0,0" Orientation="Horizontal">
+                <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
                     <ui:Button
                         Width="100"
-                        Margin="0,0,10,0"
                         Click="History_Click"
                         Content="历史记录" />
                     <ui:Button
                         Width="100"
+                        Margin="10,0,0,0"
                         Click="Exit_Click"
                         Content="退出" />
                 </StackPanel>
-            </Grid>
+            </StackPanel>
         </ScrollViewer>
     </Grid>
 </ui:FluentWindow>

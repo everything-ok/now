@@ -206,17 +206,19 @@ namespace LiveCaptionsTranslator.models
             if (!setting.Configs.ContainsKey(engine))
                 return $"[ERROR] Unknown engine: {engine}";
 
-            string? previous = setting.ApiName;
+            // The engine is passed through an override instead of being
+            // written into the shared setting: the parallel translation
+            // runs several engines at the same time, and they would
+            // otherwise overwrite each other's choice.
+            Setting.ApiNameOverride.Value = engine;
             try
             {
-                setting.ApiName = engine;
                 string result = await TranslateAPI.TranslateFunction(text, token);
                 return result.Replace("🔤", "").Trim();
             }
             finally
             {
-                if (previous != null)
-                    setting.ApiName = previous;
+                Setting.ApiNameOverride.Value = null;
             }
         }
     }

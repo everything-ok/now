@@ -163,5 +163,77 @@ namespace LiveCaptionsTranslator.Tests
             Assert.NotNull(tail);
             Assert.Equal("Exactly.", tail);
         }
+
+        [Theory]
+        // An abbreviation must not end a sentence: "See Mr. Smith" is
+        // one sentence, not two.
+        [InlineData("See Mr. Smith")]
+        [InlineData("Ask Dr. Lee about it")]
+        [InlineData("The U.S. team arrived")]
+        [InlineData("See e.g. the appendix")]
+        public void Abbreviation_DoesNotEndSentence(string text)
+        {
+            DateTime now = DateTime.UtcNow;
+            var agg = new CaptureAggregator(clock: () => now);
+
+            Assert.Null(agg.Append(text));
+
+            string? chunk = agg.Append(" tomorrow.");
+            Assert.NotNull(chunk);
+            Assert.Equal(text + " tomorrow.", chunk);
+        }
+
+        [Fact]
+        public void NormalWord_EndsSentence()
+        {
+            DateTime now = DateTime.UtcNow;
+            var agg = new CaptureAggregator(clock: () => now);
+
+            string? chunk = agg.Append("Life is short.");
+            Assert.NotNull(chunk);
+            Assert.Equal("Life is short.", chunk);
+        }
+
+        [Fact]
+        public void Overflow_TruncatesChunkAndKeepsTheRemainder()
+        {
+            DateTime now = DateTime.UtcNow;
+            var agg = new CaptureAggregator(maxChunkChars: 32, clock: () => now);
+
+            // A single huge fragment must not become one huge request.
+            string? chunk = agg.Append(new string('x', 100));
+            Assert.NotNull(chunk);
+            Assert.Equal(32, chunk!.Length);
+
+            // The rest of the text stays buffered for the next chunk.
+            Assert.Equal(68, agg.PendingLength);
+        }
+
+        [Fact]
+        public void AHugeFragment_DoesNotStayInTheBuffer()
+        {
+            // The buffer is drained one chunk at a time, so a single
+            // huge fragment must not stay in the buffer.
+            DateTime now = DateTime.UtcNow;
+            var agg = new CaptureAggregator(maxChunkChars: 32, clock: () => now);
+
+            string? chunk = agg.Append(new string('x', 100_000));
+
+            Assert.NotNull(chunk);
+            Assert.Equal(32, chunk!.Length);
+            // The remainder is bounded, not the whole fragment.
+            Assert.True(agg.PendingLength <= 128, $"pending was {agg.PendingLength}");
+        }
+
+        [Fact]
+        public void ChunkLimit_IsClampedToAMinimum()
+        {
+            DateTime now = DateTime.UtcNow;
+            var agg = new CaptureAggregator(maxChunkChars: 1, clock: () => now);
+
+            string? chunk = agg.Append(new string('y', 100));
+            Assert.NotNull(chunk);
+            Assert.Equal(32, chunk!.Length);
+        }
     }
 }

@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Windows;
 
 using LiveCaptionsTranslator.apis;
+using LiveCaptionsTranslator.utils;
 
 namespace LiveCaptionsTranslator.models
 {
@@ -39,7 +40,10 @@ namespace LiveCaptionsTranslator.models
 
         // ---- CopyTranslator-inspired features ----
         // Watch the clipboard and translate whatever the user copies.
-        private bool clipboardWatchEnabled = false;
+        // On by default: "copy = translate" is the single most used
+        // entry point, and a feature the user never finds is a feature
+        // the user never uses.
+        private bool clipboardWatchEnabled = true;
         // Translate a selection on demand (hotkey / drag-copy).
         private bool selectionTranslateEnabled = false;
         // Expose the translator over a local HTTP API (pot-style).
@@ -51,8 +55,13 @@ namespace LiveCaptionsTranslator.models
         private bool textSanitizeEnabled = true;
 
         // ---- Live caption behaviour -------------------------------------
-        // Speak the translation out loud (Windows speech engine).
+        // Speak the translation out loud. "Edge" is the natural neural
+        // engine (needs a network), "Local" is the always-available
+        // Windows speech engine.
         private bool speechOutputEnabled = false;
+        private string speechEngine = "Edge";
+        // Preferred English accent of the neural voices: "US" or "GB".
+        private string speechAccent = "US";
         private string speechVoice = string.Empty;
         private int speechRate = 0;
 
@@ -242,6 +251,35 @@ namespace LiveCaptionsTranslator.models
         }
 
         /// <summary>
+        /// The speech engine: "Edge" for the natural neural voices, or
+        /// "Local" for the Windows speech engine, which works offline.
+        /// An unknown value falls back to the local engine.
+        /// </summary>
+        public string SpeechEngine
+        {
+            get => speechEngine == "Edge" ? "Edge" : "Local";
+            set
+            {
+                speechEngine = value == "Edge" ? "Edge" : "Local";
+                OnPropertyChanged("SpeechEngine");
+            }
+        }
+
+        /// <summary>
+        /// The preferred English accent of the neural voices: "US" or
+        /// "GB". Any other value falls back to "US".
+        /// </summary>
+        public string SpeechAccent
+        {
+            get => speechAccent == "GB" ? "GB" : "US";
+            set
+            {
+                speechAccent = value == "GB" ? "GB" : "US";
+                OnPropertyChanged("SpeechAccent");
+            }
+        }
+
+        /// <summary>
         /// The name of the voice used for the spoken translation. Empty
         /// means "pick the voice that matches the target language".
         /// </summary>
@@ -325,7 +363,7 @@ namespace LiveCaptionsTranslator.models
 
         public string ApiName
         {
-            get => apiName;
+            get => ApiNameOverride.Value ?? apiName;
             set
             {
                 apiName = value;
@@ -369,6 +407,17 @@ namespace LiveCaptionsTranslator.models
         /// translations isolated from each other.
         /// </summary>
         public static readonly AsyncLocal<string?> TargetLanguageOverride = new();
+
+        /// <summary>
+        /// Per-call engine override.
+        ///
+        /// The same problem as <see cref="TargetLanguageOverride"/>: the
+        /// "translate in parallel" feature calls several engines at the
+        /// same time, and they cannot all use the globally selected one.
+        /// The override carries the engine through the call chain without
+        /// mutating the shared setting.
+        /// </summary>
+        public static readonly AsyncLocal<string?> ApiNameOverride = new();
         public string Prompt
         {
             get => prompt;
@@ -506,17 +555,75 @@ namespace LiveCaptionsTranslator.models
 
         public static Setting Load()
         {
-            string jsonPath = Path.Combine(Directory.GetCurrentDirectory(), FILENAME);
+            string jsonPath = GetSettingsPath();
+
+            // Older versions stored the settings next to the executable.
+            // When the program is started from a shortcut, that directory
+            // was the working directory of the shortcut, so the file can
+            // be found in a few well-known places. It is migrated once
+            // into the application data directory.
+            MigrateLegacySettings(jsonPath);
+
             try
             {
                 return Load(jsonPath);
             }
             catch (JsonException)
             {
+                // The backup written by the atomic save holds the state
+                // from before the last write. It is tried first, so a
+                // corruption does not lose the user's settings.
+                //
+                // The damaged file is only copied over the backup after
+                // the backup was read: copying first would destroy the
+                // only intact copy.
                 string backupPath = jsonPath + ".bak";
-                File.Move(jsonPath, backupPath);
+                Setting? recovered = null;
+                try
+                {
+                    if (File.Exists(backupPath))
+                        recovered = Load(backupPath);
+                }
+                catch (JsonException)
+                {
+                    // The backup is damaged as well.
+                }
+
+                // Keep the damaged file as ".bak" for the user to inspect.
+                //
+                // The damaged file is copied (not moved) and then deleted,
+                // so a leftover ".bak" from an earlier crash cannot make
+                // the copy fail, and the fresh settings file can be
+                // written to the original path.
+                try
+                {
+                    File.Copy(jsonPath, backupPath, overwrite: true);
+                    File.Delete(jsonPath);
+                }
+                catch
+                {
+                    // If the copy fails the file is still there; loading it
+                    // again would throw again, so fall back to the defaults.
+                    return recovered ?? new Setting();
+                }
+
+                if (recovered != null)
+                    return recovered;
+
                 return Load(jsonPath);
             }
+        }
+
+        /// <summary>
+        /// Moves a settings file from an old location into the application
+        /// data directory.
+        ///
+        /// The migration only runs when there is no settings file yet, so
+        /// it never overwrites the current settings.
+        /// </summary>
+        private static void MigrateLegacySettings(string jsonPath)
+        {
+            SettingsFile.MigrateLegacySettings(jsonPath, FILENAME);
         }
 
         public static Setting Load(string jsonPath)
@@ -528,16 +635,21 @@ namespace LiveCaptionsTranslator.models
             {
                 using (FileStream fileStream = File.Open(jsonPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    var options = new JsonSerializerOptions
-                    {
-                        WriteIndented = true,
-                        Converters = { new ConfigDictConverter() }
-                    };
-                    setting = JsonSerializer.Deserialize<Setting>(fileStream, options) ?? new Setting();
+                    setting = JsonSerializer.Deserialize<Setting>(fileStream, CreateSerializerOptions()) ?? new Setting();
                 }
             }
             else
                 setting = new Setting();
+
+            // A hand-edited or a corrupted settings file can hold null for
+            // the dictionaries. The deserialiser assigns the null as it
+            // is, and every later access would throw a
+            // NullReferenceException - which is not a JsonException, so
+            // the recovery path below never ran and the application died
+            // during the start-up.
+            setting.Configs ??= new Dictionary<string, List<TranslateAPIConfig>>();
+            setting.ConfigIndices ??= new Dictionary<string, int>();
+            setting.WindowBounds ??= new Dictionary<string, string>();
 
             // Ensure all required API configs are present
             foreach (string key in TranslateAPI.TRANSLATE_FUNCTIONS.Keys)
@@ -551,11 +663,56 @@ namespace LiveCaptionsTranslator.models
                     setting.Configs[key] = [new TranslateAPIConfig()];
             }
 
+            // A configuration list that is empty would make the indexer
+            // return an empty configuration, and the settings window
+            // would show nothing at all.
+            foreach (string key in setting.Configs.Keys.ToList())
+            {
+                if (setting.Configs[key] == null || setting.Configs[key].Count == 0)
+                {
+                    var configType = Type.GetType($"LiveCaptionsTranslator.models.{key}Config");
+                    if (configType != null && typeof(TranslateAPIConfig).IsAssignableFrom(configType))
+                        setting.Configs[key] = [(TranslateAPIConfig)Activator.CreateInstance(configType)];
+                    else
+                        setting.Configs[key] = [new TranslateAPIConfig()];
+                }
+            }
+
             // Ensure ConfigIndices has all keys (for upgrades from older setting.json)
             foreach (string key in TranslateAPI.TRANSLATE_FUNCTIONS.Keys)
             {
                 if (!setting.ConfigIndices.ContainsKey(key))
                     setting.ConfigIndices[key] = 0;
+            }
+
+            // An index that points outside of the configuration list would
+            // throw an ArgumentOutOfRangeException when the configuration
+            // was opened.
+            foreach (string key in setting.ConfigIndices.Keys.ToList())
+            {
+                int index = setting.ConfigIndices[key];
+                if (!setting.Configs.TryGetValue(key, out var list) || list.Count == 0)
+                {
+                    setting.ConfigIndices[key] = 0;
+                    continue;
+                }
+                if (index < 0 || index >= list.Count)
+                    setting.ConfigIndices[key] = 0;
+            }
+
+            // Every window needs a stored position: the lookup is a
+            // dictionary index and threw a KeyNotFoundException when the
+            // key was missing - which killed the main window during its
+            // construction.
+            var defaults = new Setting().WindowBounds;
+            foreach (string key in defaults.Keys)
+            {
+                if (!setting.WindowBounds.TryGetValue(key, out string? bounds)
+                    || string.IsNullOrWhiteSpace(bounds)
+                    || !IsValidRect(bounds))
+                {
+                    setting.WindowBounds[key] = defaults[key];
+                }
             }
 
             // Migrate the old default port: 60828 belongs to pot, and two
@@ -570,6 +727,14 @@ namespace LiveCaptionsTranslator.models
             // mode has to be restored to "Both".
             if (!File.Exists(jsonPath) || !ContainsKey(jsonPath, "TranslateMode"))
                 setting.translateMode = TranslateMode.Both;
+
+            // Migrate settings that were written before the clipboard
+            // watch existed: "copy = translate" is on for them, which is
+            // the default of a fresh installation as well. The key only
+            // exists when the user (or a newer version) has made a
+            // decision already, and that decision is kept.
+            if (!File.Exists(jsonPath) || !ContainsKey(jsonPath, "ClipboardWatchEnabled"))
+                setting.clipboardWatchEnabled = true;
 
             return setting;
         }
@@ -591,34 +756,165 @@ namespace LiveCaptionsTranslator.models
             }
         }
 
-        public void Save()
+        /// <summary>
+        /// True when the stored value is a rectangle that WPF can parse.
+        ///
+        /// A hand-edited or a corrupted settings file can hold a value
+        /// that Rect.Parse throws a FormatException on. The exception
+        /// happened while the main window was being constructed, so the
+        /// application died on the start-up.
+        /// </summary>
+        private static bool IsValidRect(string value)
         {
-            Save(FILENAME);
-        }
-
-        public void Save(string jsonPath)
-        {
-            using (FileStream fileStream = File.Open(jsonPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+            try
             {
-                var options = new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    Converters = { new ConfigDictConverter() }
-                };
-                JsonSerializer.Serialize(fileStream, this, options);
+                var rect = System.Windows.Rect.Parse(value);
+                // A rectangle with a negative size or a NaN coordinate is
+                // not usable either.
+                return !double.IsNaN(rect.Left) && !double.IsNaN(rect.Top) &&
+                       !double.IsInfinity(rect.Left) && !double.IsInfinity(rect.Top) &&
+                       rect.Width >= 0 && rect.Height >= 0 &&
+                       !double.IsNaN(rect.Width) && !double.IsNaN(rect.Height);
+            }
+            catch
+            {
+                return false;
             }
         }
+
+        public void Save()
+        {
+            Save(GetSettingsPath());
+        }
+
+        /// <summary>
+        /// The directory that holds the settings file, the history database
+        /// and the downloaded speech recognition model.
+        ///
+        /// The files must not live next to the executable: the program is
+        /// often started from a shortcut, a taskbar entry or a file
+        /// manager, and the current working directory is then something
+        /// entirely different (often C:\Windows\System32, which is not
+        /// writable by a normal user).
+        /// </summary>
+        public static string AppDataDirectory => SettingsFile.AppDataDirectory;
+
+        /// <summary>The full path of the settings file.</summary>
+        public static string GetSettingsPath() =>
+            SettingsFile.GetSettingsPath(FILENAME);
+
+        /// <summary>
+        /// Writes the settings file.
+        ///
+        /// The file is written to a temporary file first and then moved
+        /// into place, so a crash halfway through cannot leave a truncated
+        /// (and therefore unreadable) settings file behind. Writing
+        /// directly with FileMode.Create would truncate the file before
+        /// the first byte was written.
+        /// </summary>
+        public void Save(string jsonPath)
+        {
+            try
+            {
+                SettingsFile.Save(this, jsonPath, CreateSerializerOptions());
+            }
+            catch
+            {
+                // A failed write must never take the application down.
+                // The in-memory settings are still valid.
+            }
+        }
+
+        /// <summary>
+        /// The serialiser options used for the settings file.
+        /// </summary>
+        private static JsonSerializerOptions CreateSerializerOptions() =>
+            new()
+            {
+                WriteIndented = true,
+                Converters = { new ConfigDictConverter() }
+            };
 
         public void OnPropertyChanged([CallerMemberName] string? propName = null)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propName));
-            Translator.Setting?.Save();
+            ScheduleSave();
+        }
+
+        /// <summary>
+        /// Writes the settings file after the change burst has settled.
+        ///
+        /// Every property change triggers a save. Dragging the floating
+        /// ball alone produces dozens of changes per second, and writing
+        /// the whole file each time is both slow and unnecessary. The
+        /// writes are therefore coalesced: the file is written once,
+        /// shortly after the last change.
+        /// </summary>
+        private static readonly object saveLock = new object();
+        private static Timer? saveTimer;
+
+        /// <summary>
+        /// Requests a write of the settings file. Multiple requests
+        /// within a short window result in a single write.
+        /// </summary>
+        public static void ScheduleSave()
+        {
+            lock (saveLock)
+            {
+                if (saveTimer != null)
+                {
+                    // A write is already pending: it will pick up the
+                    // current state, so there is nothing more to do.
+                    saveTimer.Change(SAVE_DEBOUNCE_MS, Timeout.Infinite);
+                    return;
+                }
+
+                saveTimer = new Timer(
+                    _ => FlushSave(),
+                    null, SAVE_DEBOUNCE_MS, Timeout.Infinite);
+            }
+        }
+
+        private const int SAVE_DEBOUNCE_MS = 500;
+
+        /// <summary>
+        /// Writes the pending settings change to disk.
+        /// </summary>
+        private static void FlushSave()
+        {
+            lock (saveLock)
+            {
+                saveTimer?.Dispose();
+                saveTimer = null;
+            }
+
+            try
+            {
+                Translator.Setting?.Save();
+            }
+            catch
+            {
+                // Never let a settings write take the application down.
+            }
+        }
+
+        /// <summary>
+        /// Writes the settings immediately, bypassing the debounce.
+        /// Used on shutdown so that nothing is lost.
+        /// </summary>
+        public static void FlushPendingSave()
+        {
+            lock (saveLock)
+            {
+                if (saveTimer == null)
+                    return;
+            }
+            FlushSave();
         }
 
         public static bool IsConfigExist()
         {
-            string jsonPath = Path.Combine(Directory.GetCurrentDirectory(), FILENAME);
-            return File.Exists(jsonPath);
+            return File.Exists(GetSettingsPath());
         }
     }
 }

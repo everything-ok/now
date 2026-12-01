@@ -25,6 +25,24 @@ namespace LiveCaptionsTranslator.utils
         private const string SentenceTerminators = "。！？!?…；;";
         private const char AsciiTerminator = '.';
 
+        /// <summary>
+        /// Tokens that are routinely followed by a dot but never end a
+        /// sentence. Without this list "See Mr. Smith" was cut into
+        /// "See Mr." + "Smith", because the abbreviation looked like a
+        /// finished word.
+        /// </summary>
+        private static readonly HashSet<string> Abbreviations = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt",
+            "no", "vs", "etc", "al", "inc", "ltd", "co", "corp", "dept",
+            "est", "fig", "vol", "approx", "cf", "eg", "ie", "am", "pm",
+            "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+            "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "thur",
+            "thurs", "fri", "sat", "sun", "univ", "assn", "bros", "gov",
+            "capt", "sgt", "lt", "col", "gen", "sen", "rep", "pres",
+            "e.g", "i.e", "u.s", "u.k",
+        };
+
         private readonly StringBuilder pending = new();
         private readonly int maxChunkChars;
         private readonly int idleFlushMs;
@@ -42,8 +60,21 @@ namespace LiveCaptionsTranslator.utils
             this.maxChunkChars = Math.Max(32, maxChunkChars);
             this.idleFlushMs = Math.Max(100, idleFlushMs);
             this.minChunkChars = Math.Max(1, minChunkChars);
+            this.hardMaxChars = this.maxChunkChars * 4;
             this.clock = clock ?? (() => DateTime.UtcNow);
         }
+
+        /// <summary>
+        /// The hard limit for the buffer.
+        ///
+        /// The buffer is normally drained one chunk at a time, but a
+        /// single huge fragment (a pasted document, a very long web
+        /// page) would otherwise be appended in one go and stay in
+        /// memory until the caller consumed it chunk by chunk. The
+        /// buffer is therefore never allowed to grow past this limit;
+        /// the overflow is dropped.
+        /// </summary>
+        private readonly int hardMaxChars;
 
         /// <summary>Number of characters currently buffered.</summary>
         public int PendingLength => pending.Length;
@@ -60,7 +91,21 @@ namespace LiveCaptionsTranslator.utils
             if (string.IsNullOrWhiteSpace(fragment))
                 return FlushIfIdle();
 
-            pending.Append(fragment);
+            // The buffer must never grow past the hard limit, not even
+            // for a single huge fragment.
+            int room = hardMaxChars - pending.Length;
+            if (room <= 0)
+            {
+                pending.Clear();
+            }
+            else if (fragment.Length > room)
+            {
+                pending.Append(fragment, 0, room);
+            }
+            else
+            {
+                pending.Append(fragment);
+            }
             lastAppendUtc = clock();
 
             // Hard limit: never let the buffer grow without bound.
@@ -111,9 +156,10 @@ namespace LiveCaptionsTranslator.utils
             if (pending.Length == 0)
                 return null;
 
-            string chunk = pending.ToString().Trim();
-            pending.Clear();
-            lastAppendUtc = DateTime.MinValue;
+            int length = Math.Min(pending.Length, maxChunkChars);
+            string chunk = pending.ToString(0, length).Trim();
+            pending.Remove(0, length);
+            lastAppendUtc = clock();
 
             if (chunk.Length < minChunkChars)
                 return null;
@@ -150,20 +196,10 @@ namespace LiveCaptionsTranslator.utils
                 if (digitBefore && digitAfter)
                     continue;
 
-                // "Mr." / "e.g." -> a single letter before the dot is an
-                // abbreviation, not a sentence end.
-                if (i > 0 && char.IsLetter(pending[i - 1]))
-                {
-                    int run = 0;
-                    int j = i - 1;
-                    while (j >= 0 && char.IsLetter(pending[j]))
-                    {
-                        run++;
-                        j--;
-                    }
-                    if (run == 1)
-                        continue;
-                }
+                // "Mr." / "e.g." / "U.S." -> an abbreviation is not a
+                // sentence end.
+                if (IsAbbreviation(i))
+                    continue;
 
                 // A digit directly before the dot ("3.") may still turn into
                 // a decimal number once the next characters arrive. Only
@@ -181,6 +217,39 @@ namespace LiveCaptionsTranslator.utils
             }
 
             return -1;
+        }
+
+        /// <summary>
+        /// True when the dot at <paramref name="index"/> belongs to an
+        /// abbreviation or an initialism instead of ending a sentence.
+        /// </summary>
+        private bool IsAbbreviation(int index)
+        {
+            // Collect the word that precedes the dot.
+            int end = index;
+            while (end > 0 && (char.IsLetter(pending[end - 1]) || pending[end - 1] == '.'))
+                end--;
+            if (end == index)
+                return false;
+
+            string word = pending.ToString(end, index - end);
+            if (word.Length == 0)
+                return false;
+
+            // A single letter ("e." / "a.") is never a sentence end.
+            if (word.Length == 1)
+                return true;
+
+            // "U.S." / "e.g." - an initialism, i.e. the word itself
+            // contains a dot and every part is short.
+            if (word.Contains('.'))
+            {
+                string[] parts = word.Split('.', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length > 0 && parts.All(p => p.Length <= 2))
+                    return true;
+            }
+
+            return Abbreviations.Contains(word);
         }
     }
 }

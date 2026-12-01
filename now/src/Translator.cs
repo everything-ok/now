@@ -33,6 +33,18 @@ namespace LiveCaptionsTranslator
         private static readonly TranslationTaskQueue translationTaskQueue = new();
         private static readonly BlockingCollection<string> asrSentenceQueue = new();
 
+        // ---- Real-time translation of the partial hypotheses --------------
+        //
+        // The local recognizer reports a new hypothesis several times per
+        // second. Translating every one of them would flood the engine,
+        // so the partial translations are throttled and the newest
+        // hypothesis always replaces the pending one.
+        private static readonly object partialTranslationLock = new();
+        private static readonly PartialTranslationGate partialTranslationGate = new();
+        private static CancellationTokenSource? partialTranslationTokenSource = new();
+        private static CancellationToken partialTranslationToken =
+            partialTranslationTokenSource.Token;
+
         public static AsrMode Mode { get; private set; } = AsrMode.LiveCaptions;
 
         public static AutomationElement? Window
@@ -65,11 +77,23 @@ namespace LiveCaptionsTranslator
                 Mode = AsrMode.LocalAsr;
             }
 
-            if (!File.Exists(Path.Combine(Directory.GetCurrentDirectory(), models.Setting.FILENAME)))
+            if (!File.Exists(models.Setting.GetSettingsPath()))
                 FirstUseFlag = true;
 
             caption = Caption.GetInstance();
             setting = Setting.Load();
+
+            // The queue does not know about the history and about the
+            // user interface; the application plugs them in.
+            translationTaskQueue.OnCompleted = async (originalText, translatedText) =>
+            {
+                bool isOverwrite = await IsOverwrite(originalText);
+                if (!isOverwrite)
+                    await AddContexts();
+                await Log(originalText, translatedText, isOverwrite);
+            };
+            translationTaskQueue.OnError = (title, message) =>
+                SnackbarHost.Show(title, message, SnackbarType.Error, timeout: 2, closeButton: true);
         }
 
         public static void SyncLoop()
@@ -197,6 +221,12 @@ namespace LiveCaptionsTranslator
         {
             foreach (string sentence in asrSentenceQueue.GetConsumingEnumerable())
             {
+                // The final sentence takes over the display. The partial
+                // translation that may still be in flight has to be
+                // cancelled, or it would overwrite the final translation
+                // a moment later.
+                CancelPartialTranslation();
+
                 Caption.OriginalCaption = sentence;
                 Caption.OverlayOriginalCaption = sentence;
                 Caption.DisplayOriginalCaption = TextUtil.ShortenDisplaySentence(
@@ -210,8 +240,158 @@ namespace LiveCaptionsTranslator
             }
         }
 
-        public static void EnqueueAsrSentence(string sentence) =>
+        public static void EnqueueAsrSentence(string sentence)
+        {
+            // Echo guard: a translation read through the speakers is
+            // captured again by the loopback or by an open microphone.
+            // Feeding it back would translate the translation and speak
+            // it again, for ever.
+            if (SpeechService.IsOrRecentlySpeaking)
+                return;
+
+            // Breaths, clicks and background sounds come through as
+            // fragments like "M." - translating them would flood the
+            // caption, the history and the spoken channel with garbage.
+            if (TextUtil.IsNoiseFragment(sentence))
+                return;
+
             asrSentenceQueue.Add(sentence);
+        }
+
+        /// <summary>
+        /// Shows the in-progress hypothesis of the local recognizer.
+        ///
+        /// The partial text is only displayed as the original caption: it
+        /// is not translated. Translating every intermediate hypothesis
+        /// would flood the translation engine with requests for text that
+        /// is still being changed.
+        /// </summary>
+        public static void ShowAsrPartial(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            Caption.DisplayOriginalCaption = TextUtil.ShortenDisplaySentence(
+                text, TextUtil.VERYLONG_THRESHOLD);
+        }
+
+        /// <summary>
+        /// Translates the in-progress hypothesis of the local recognizer.
+        ///
+        /// The recognizer reports a new hypothesis several times per
+        /// second. Translating every one of them would flood the engine
+        /// with requests and the user would see the translation flicker
+        /// between half-finished sentences. Three things keep it usable:
+        ///
+        ///   1. a minimum interval between two translations, so the
+        ///      recognizer has to change noticeably before another
+        ///      request is made,
+        ///   2. the hypothesis must have grown, so a correction of the
+        ///      tail does not trigger a new request,
+        ///   3. the requests are serialised and the pending one is
+        ///      replaced by the newest, so the translation on the screen
+        ///      is always the newest hypothesis that was sent.
+        ///
+        /// The final sentence still goes through the regular pipeline, so
+        /// the history only contains complete sentences.
+        /// </summary>
+        public static void EnqueueAsrPartial(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            // Echo guard, same as for the finished sentences: while the
+            // engine reads a translation out loud, the recogniser hears
+            // the translation and must not translate it again.
+            if (SpeechService.IsOrRecentlySpeaking)
+                return;
+
+            // A one-letter hypothesis is not worth a translation
+            // request, exactly like for the finished sentences.
+            if (TextUtil.IsNoiseFragment(text))
+                return;
+
+            partialTranslationGate.Offer(text, Environment.TickCount64);
+        }
+
+        /// <summary>
+        /// The loop that translates the partial hypotheses.
+        ///
+        /// It runs next to the other loops and only sends a request when
+        /// a newer hypothesis arrived while the previous one was still
+        /// being translated.
+        /// </summary>
+        public static async Task PartialTranslateLoop()
+        {
+            while (true)
+            {
+                string text = partialTranslationGate.Take();
+
+                if (string.IsNullOrEmpty(text))
+                {
+                    Thread.Sleep(40);
+                    continue;
+                }
+
+                try
+                {
+                    // The partial text is a fragment, not a complete
+                    // sentence: it is translated without the context and
+                    // without the code filter, because a half-finished
+                    // sentence often looks like code.
+                    string result = await TranslationService.Translate(text, null,
+                        partialTranslationToken, skipCodeCheck: true);
+
+                    // The recognizer may have moved on while the request
+                    // was running. The translation of an outdated
+                    // hypothesis must not overwrite the newer one.
+                    if (!partialTranslationGate.IsCurrent(text))
+                        continue;
+
+                    if (string.IsNullOrWhiteSpace(result))
+                        continue;
+
+                    // The partial translation is shown as it is, without
+                    // the "notice prefix" that the final translation
+                    // carries: it is not a finished sentence yet.
+                    Caption.DisplayTranslatedCaption = result;
+                }
+                catch (OperationCanceledException)
+                {
+                    // A newer hypothesis superseded this one.
+                }
+                catch (Exception)
+                {
+                    // A failed partial translation is not worth a
+                    // message: the next hypothesis will try again.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cancels the partial translation that is currently running.
+        ///
+        /// It is called when the recognizer reaches an endpoint: the
+        /// final sentence takes over the display, and the partial
+        /// translation must not overwrite it a moment later.
+        /// </summary>
+        private static void CancelPartialTranslation()
+        {
+            partialTranslationGate.Reset();
+
+            try
+            {
+                partialTranslationTokenSource?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already released.
+            }
+
+            partialTranslationTokenSource?.Dispose();
+            partialTranslationTokenSource = new CancellationTokenSource();
+            partialTranslationToken = partialTranslationTokenSource.Token;
+        }
 
         /// <summary>
         /// Translates arbitrary text (clipboard, selection, external API
@@ -354,7 +534,8 @@ namespace LiveCaptionsTranslator
         public static async Task<(string, bool)> Translate(string text, CancellationToken token = default)
         {
             string translatedText;
-            bool isChoke = Array.IndexOf(TextUtil.PUNC_EOS, text[^1]) != -1;
+            bool isChoke = !string.IsNullOrEmpty(text)
+                && Array.IndexOf(TextUtil.PUNC_EOS, text[^1]) != -1;
 
             try
             {
@@ -386,8 +567,10 @@ namespace LiveCaptionsTranslator
                     translatedText = $"[{sw.ElapsedMilliseconds,4} ms] " + translatedText;
                 }
             }
-            catch (OperationCanceledException ex)
+            catch (OperationCanceledException)
             {
+                // The translation was superseded by a newer one: the
+                // caller cancels the task and there is nothing to report.
                 throw;
             }
             catch (Exception ex)
@@ -414,6 +597,21 @@ namespace LiveCaptionsTranslator
                 return;
 
             if (translatedText.Contains("[ERROR]") || translatedText.Contains("[WARNING]"))
+                return;
+
+            // A fragment translated into another single fragment ("M."
+            // -> "M。") must not interrupt the spoken channel either.
+            if (TextUtil.IsNoiseFragment(translatedText))
+                return;
+
+            // Text the engine could not translate comes back unchanged.
+            // Speaking it after the original was just heard (the user
+            // spoke it into the microphone, or the speakers played it)
+            // is an echo, not information - the tail of the echo loop.
+            string spoken = translatedText.Trim();
+            string original = Caption?.OriginalCaption?.Trim() ?? string.Empty;
+            if (spoken.Length > 0 &&
+                spoken.Equals(original, StringComparison.Ordinal))
                 return;
 
             SpeechService.Speak(translatedText, setting.SpeechVoice, setting.SpeechRate);
@@ -477,12 +675,13 @@ namespace LiveCaptionsTranslator
             if (lastLog == null)
                 return;
 
-            if (Caption?.Contexts.Count >= Caption.MAX_CONTEXTS)
-                Caption.Contexts.Dequeue();
-            Caption?.Contexts.Enqueue(lastLog);
-
-            Caption?.OnPropertyChanged("DisplayLogCards");
-            Caption?.OnPropertyChanged("OverlayPreviousTranslation");
+            if (Caption != null)
+            {
+                // The queue drops the oldest entry itself once it is full,
+                // so there is no need to dequeue here.
+                Caption.Contexts.Enqueue(lastLog);
+                Caption.OnPropertyChanged("DisplayLogCards");
+                Caption.OnPropertyChanged("OverlayPreviousTranslation");            }
         }
 
         public static void ClearContexts()

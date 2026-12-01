@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Text.Json;
 using System.Windows;
 
 using LiveCaptionsTranslator.models;
@@ -16,6 +17,12 @@ namespace LiveCaptionsTranslator
         /// and forth.
         /// </summary>
         private static bool asrHandlersRegistered;
+
+        /// <summary>
+        /// Guards the audio source handler: it must be registered only
+        /// once, no matter how often the local recognizer is started.
+        /// </summary>
+        private static bool asrSourceHandlerRegistered;
 
         App()
         {
@@ -41,6 +48,14 @@ namespace LiveCaptionsTranslator
             GlobalHotkey.Trace = CaptureTrace;
             LocalApiServer.Trace = CaptureTrace;
             SpeechService.Trace = CaptureTrace;
+            EdgeTts.Trace = CaptureTrace;
+
+            // The speech service needs the target language to pick a
+            // matching voice, and the engine + accent decisions come
+            // from the settings as well.
+            SpeechService.TargetLanguageProvider = () => Translator.Setting?.TargetLanguage ?? string.Empty;
+            SpeechService.EngineProvider = () => Translator.Setting?.SpeechEngine ?? "Local";
+            SpeechService.AccentProvider = () => Translator.Setting?.SpeechAccent ?? "US";
 
             // POST /live pushes the text through the real caption pipeline
             // (context aware translation + caption update), so the live
@@ -110,19 +125,26 @@ namespace LiveCaptionsTranslator
             {
                 var setting = Translator.Setting;
                 bool asrRunning = LocalAsrEngine.IsRunning;
-                return string.Join(",", new[]
+
+                // The state is serialised by the JSON writer: the caption
+                // and the language are arbitrary user text and would
+                // otherwise break the JSON when they contain a quote or a
+                // control character.
+                var state = new
                 {
-                    "\"mode\":" + (Translator.Mode == AsrMode.LocalAsr ? "\"LocalAsr\"" : "\"LiveCaptions\""),
-                    "\"paused\":" + (Translator.LogOnlyFlag ? "true" : "false"),
-                    "\"asrRunning\":" + (asrRunning ? "true" : "false"),
-                    "\"asrSource\":\"" + (setting?.AsrSource ?? "Mic") + "\"",
-                    "\"clipboardWatch\":" + (setting?.ClipboardWatchEnabled == true ? "true" : "false"),
-                    "\"selectionTranslate\":" + (setting?.SelectionTranslateEnabled == true ? "true" : "false"),
-                    "\"localApi\":" + (setting?.LocalApiEnabled == true ? "true" : "false"),
-                    "\"smartTranslate\":" + (setting?.SmartTranslateEnabled == true ? "true" : "false"),
-                    "\"targetLanguage\":\"" + (setting?.TargetLanguage ?? "") + "\"",
-                    "\"caption\":\"" + Escape(Translator.Caption?.DisplayOriginalCaption ?? "") + "\"",
-                });
+                    mode = Translator.Mode == AsrMode.LocalAsr ? "LocalAsr" : "LiveCaptions",
+                    paused = Translator.LogOnlyFlag,
+                    asrRunning,
+                    asrSource = setting?.AsrSource ?? "Mic",
+                    clipboardWatch = setting?.ClipboardWatchEnabled == true,
+                    selectionTranslate = setting?.SelectionTranslateEnabled == true,
+                    localApi = setting?.LocalApiEnabled == true,
+                    smartTranslate = setting?.SmartTranslateEnabled == true,
+                    targetLanguage = setting?.TargetLanguage ?? "",
+                    caption = Translator.Caption?.DisplayOriginalCaption ?? "",
+                };
+
+                return JsonSerializer.Serialize(state);
             };
 
             // Optional translation features (clipboard watch, local API).
@@ -153,6 +175,13 @@ namespace LiveCaptionsTranslator
             Task.Run(() => Translator.SyncLoop());
             Task.Run(() => Translator.TranslateLoop());
             Task.Run(() => Translator.DisplayLoop());
+
+            // The real-time translation of the partial hypotheses. It is
+            // only useful when the local recognizer is running: the
+            // Windows Live Captions already deliver the text in small
+            // pieces, and the regular pipeline handles them.
+            if (Translator.Mode == AsrMode.LocalAsr)
+                Task.Run(() => Translator.PartialTranslateLoop());
 
             if (Translator.Mode == AsrMode.LocalAsr &&
                 (initialSetting?.VoiceEnabled ?? true))
@@ -195,18 +224,21 @@ namespace LiveCaptionsTranslator
             }
         }
 
-        private static string Escape(string value) =>
-            value.Replace("\\", "\\\\").Replace("\"", "\\\"")
-                 .Replace("\r", " ").Replace("\n", " ")
-                 .Replace("\t", " ");
-
         internal static void StartLocalAsr()
         {
-            Translator.Setting!.PropertyChanged += (s, e) =>
+            // The handler is registered only once. StartLocalAsr is
+            // called again whenever the translation mode switches back
+            // to "voice", and every registration would rebuild the audio
+            // device once per handler.
+            if (!asrSourceHandlerRegistered)
             {
-                if (e.PropertyName == "AsrSource" && LocalAsrEngine.IsRunning)
-                    LocalAsrEngine.SwitchAudioSource(Translator.Setting.AsrSource);
-            };
+                asrSourceHandlerRegistered = true;
+                Translator.Setting!.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == "AsrSource" && LocalAsrEngine.IsRunning)
+                        LocalAsrEngine.SwitchAudioSource(Translator.Setting.AsrSource);
+                };
+            }
 
             Task.Run(() =>
             {
@@ -238,7 +270,15 @@ namespace LiveCaptionsTranslator
                     {
                         asrHandlersRegistered = true;
                         LocalAsrEngine.PartialReceived += text =>
-                            Translator.Caption.DisplayOriginalCaption = text;
+                        {
+                            // The partial hypothesis is shown as the
+                            // original caption and translated right
+                            // away, so the user sees the translation
+                            // while they are still speaking instead of
+                            // after the sentence ended.
+                            Translator.ShowAsrPartial(text);
+                            Translator.EnqueueAsrPartial(text);
+                        };
                         LocalAsrEngine.SentenceReceived += sentence =>
                             Translator.EnqueueAsrSentence(sentence);
                     }
@@ -253,12 +293,17 @@ namespace LiveCaptionsTranslator
             });
         }
 
-        private static void OnProcessExit(object sender, EventArgs e)
+        private static void OnProcessExit(object? sender, EventArgs e)
         {
             TranslationFeatures.Shutdown();
 
             if (Translator.Mode == AsrMode.LocalAsr)
                 LocalAsrEngine.Stop();
+
+            // The settings are written with a delay, so a change that was
+            // made shortly before the program was closed would be lost.
+            // The pending write is forced here.
+            Setting.FlushPendingSave();
 
             if (Translator.Window != null)
             {

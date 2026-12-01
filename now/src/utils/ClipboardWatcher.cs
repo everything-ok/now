@@ -34,11 +34,67 @@ namespace LiveCaptionsTranslator.utils
 
         private delegate IntPtr WndProcDelegate(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        /// <summary>
+        /// The window procedure of the message-only window.
+        ///
+        /// The delegate has to stay alive for as long as the window
+        /// exists: Windows keeps the raw function pointer that
+        /// Marshal.GetFunctionPointerForDelegate returned, and calling
+        /// into a collected delegate terminates the process with
+        /// "a callback was made on a garbage collected delegate".
+        ///
+        /// The field alone is not enough, because Stop() lets the message
+        /// thread destroy the window while the instance is on its way out.
+        /// The reference count below keeps the delegate alive until the
+        /// window really is gone.
+        /// </summary>
         private readonly WndProcDelegate callback;
+
+        /// <summary>
+        /// Roots the window procedure delegate while the window exists.
+        ///
+        /// A single static field would not do: several watchers can run
+        /// side by side, and the last one to start would hide the root
+        /// of the others. The delegates are therefore kept in a list
+        /// that is guarded by a lock.
+        /// </summary>
+        private static readonly List<WndProcDelegate> rootedCallbacks = new();
+        private static readonly object rootLock = new();
+
+        private static void RootCallback(WndProcDelegate proc)
+        {
+            lock (rootLock)
+                rootedCallbacks.Add(proc);
+        }
+
+        private static void UnrootCallback(WndProcDelegate proc)
+        {
+            lock (rootLock)
+                rootedCallbacks.Remove(proc);
+        }
+
         private readonly Thread messageThread;
         private volatile bool running;
         private volatile uint threadId;
-        private string lastText = string.Empty;
+
+        /// <summary>
+        /// Signalled when the message thread has left its loop and the
+        /// window has been destroyed. Stop() waits for it, so that the
+        /// caller can release the instance without the window procedure
+        /// being called on a collected delegate.
+        /// </summary>
+        private readonly ManualResetEventSlim stopped = new(false);
+
+        /// <summary>
+        /// The clipboard sequence number of the last change that was
+        /// handled.
+        /// </summary>
+        private uint lastSequence;
+
+        /// <summary>
+        /// The time of the last handled change, used to debounce the
+        /// bursts of notifications a single copy produces.
+        /// </summary>
         private DateTime lastUpdate = DateTime.MinValue;
 
         /// <summary>
@@ -77,52 +133,86 @@ namespace LiveCaptionsTranslator.utils
             if (running)
                 return;
             running = true;
+            stopped.Reset();
             messageThread.Start();
         }
 
+        /// <summary>
+        /// Stops the watcher and waits until the message thread has left
+        /// its loop and the window has been destroyed.
+        ///
+        /// Waiting is essential: the window procedure is a delegate that
+        /// belongs to this instance, and Windows calls it while the
+        /// window is destroyed. Returning before that happened would let
+        /// the garbage collector take the delegate away and would kill
+        /// the process.
+        /// </summary>
         public void Stop()
         {
             if (!running)
                 return;
             running = false;
+
             // Ask the message thread to leave its loop. The thread id is
             // captured when the loop starts, so this works from any thread.
             if (threadId != 0)
                 PostThreadMessage(threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+
+            // Wait for the thread to finish, but never forever: a thread
+            // that is stuck inside a clipboard read must not block the
+            // application from shutting down.
+            stopped.Wait(TimeSpan.FromSeconds(5));
         }
 
         private void MessageLoop()
         {
             threadId = GetCurrentThreadId();
 
-            // The window must be created on the thread that pumps its
-            // messages, so it is created here rather than in the constructor.
-            IntPtr hwnd = CreateMessageOnlyWindow(callback);
-
-            if (hwnd == IntPtr.Zero)
+            // Root the window procedure for as long as the window
+            // exists. Without this reference the garbage collector is
+            // free to take the delegate away, and the next message that
+            // Windows delivers to the window would jump into freed
+            // memory and terminate the process.
+            RootCallback(callback);
+            try
             {
-                Log("ClipboardWatcher: failed to create the message window");
-                return;
+                // The window must be created on the thread that pumps its
+                // messages, so it is created here rather than in the constructor.
+                IntPtr hwnd = CreateMessageOnlyWindow(callback);
+
+                if (hwnd == IntPtr.Zero)
+                {
+                    Log("ClipboardWatcher: failed to create the message window");
+                    return;
+                }
+
+                Log("ClipboardWatcher: listening for clipboard changes");
+
+                try
+                {
+                    while (running)
+                    {
+                        Msg msg = default;
+                        int result = GetMessage(ref msg, IntPtr.Zero, 0, 0);
+                        if (result <= 0)
+                            break;
+                        TranslateMessage(ref msg);
+                        DispatchMessage(ref msg);
+                    }
+                }
+                finally
+                {
+                    // Destroying the window makes Windows call the
+                    // window procedure one last time, so the delegate
+                    // has to be rooted until this point.
+                    DestroyWindow(hwnd);
+                }
             }
-
-            // The delegate must be kept alive for as long as the window
-            // exists, otherwise the CLR may collect it and the window
-            // procedure would point at freed memory.
-            GC.KeepAlive(callback);
-
-            Log("ClipboardWatcher: listening for clipboard changes");
-
-            while (running)
+            finally
             {
-                Msg msg = default;
-                int result = GetMessage(ref msg, IntPtr.Zero, 0, 0);
-                if (result <= 0)
-                    break;
-                TranslateMessage(ref msg);
-                DispatchMessage(ref msg);
+                UnrootCallback(callback);
+                stopped.Set();
             }
-
-            DestroyWindow(hwnd);
         }
 
         private IntPtr WndProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam)
@@ -175,13 +265,21 @@ namespace LiveCaptionsTranslator.utils
                     return;
                 }
 
-                // Skip duplicates (Windows re-posts the same content).
-                if (text == lastText)
+                // Skip duplicates: Windows re-posts the same content
+                // several times for a single copy operation.
+                //
+                // The comparison is based on the clipboard sequence
+                // number, not on the text: comparing the text would also
+                // skip a deliberate second copy of the very same
+                // content, which is a common thing to do (re-copying an
+                // error message or a command).
+                uint sequence = GetClipboardSequenceNumber();
+                if (sequence != 0 && sequence == lastSequence)
                 {
                     Log("ClipboardWatcher: duplicate content, ignored");
                     return;
                 }
-                lastText = text;
+                lastSequence = sequence;
 
                 Log("ClipboardWatcher: invoking TextCopied (" + text.Length + " chars)");
                 TextCopied?.Invoke(text);
@@ -314,6 +412,7 @@ namespace LiveCaptionsTranslator.utils
         public void Dispose()
         {
             Stop();
+            stopped.Dispose();
             GC.SuppressFinalize(this);
         }
 
@@ -413,24 +512,37 @@ namespace LiveCaptionsTranslator.utils
         /// <summary>
         /// Creates a message-only window (HWND_MESSAGE parent) which never
         /// appears in the taskbar and receives clipboard notifications.
+        ///
+        /// The window class name has to be unique per instance.
+        /// RegisterClassEx registers a class globally for the lifetime of
+        /// the process, and it fails with ERROR_CLASS_ALREADY_EXISTS for
+        /// a name that is in use. Silently accepting that failure means
+        /// that the new window is created from the *old* class, whose
+        /// window procedure belongs to a different instance - and when
+        /// that instance is collected, Windows calls into freed memory
+        /// and the process dies.
         /// </summary>
         private static IntPtr CreateMessageOnlyWindow(WndProcDelegate proc)
         {
+            // A unique name per instance keeps the classes apart.
+            string className = "NowClipboardListener_" +
+                Guid.NewGuid().ToString("N");
+
             WNDCLASSEX wc = new();
             wc.cbSize = Marshal.SizeOf<WNDCLASSEX>();
             wc.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc);
             wc.hInstance = GetModuleHandle(null);
-            wc.lpszClassName = "NowClipboardListener";
+            wc.lpszClassName = className;
 
             if (RegisterClassEx(ref wc) == 0)
             {
                 int err = Marshal.GetLastWin32Error();
-                if (err != 1410)   // ERROR_CLASS_ALREADY_EXISTS
-                    return IntPtr.Zero;
+                Log("ClipboardWatcher: RegisterClassEx failed, error " + err);
+                return IntPtr.Zero;
             }
 
             IntPtr hwnd = CreateWindowEx(
-                0, "NowClipboardListener", null, 0,
+                0, className, null, 0,
                 0, 0, 0, 0,
                 new IntPtr(-3),   // HWND_MESSAGE
                 IntPtr.Zero, GetModuleHandle(null), IntPtr.Zero);

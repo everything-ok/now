@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -45,7 +46,38 @@ namespace LiveCaptionsTranslator.utils
 
         private delegate IntPtr WndProcDelegate(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        /// <summary>
+        /// The window procedure of the message-only window.
+        ///
+        /// Windows keeps the raw function pointer that
+        /// Marshal.GetFunctionPointerForDelegate returned, and it calls
+        /// that address while the window is destroyed. The delegate
+        /// therefore has to be rooted for the whole life of the window,
+        /// otherwise the garbage collector takes it away and the next
+        /// message terminates the process.
+        /// </summary>
         private readonly WndProcDelegate callback;
+
+        /// <summary>
+        /// Keeps the window procedure delegates alive while their
+        /// windows exist. Several hotkeys can run side by side, so the
+        /// delegates are kept in a list guarded by a lock.
+        /// </summary>
+        private static readonly List<WndProcDelegate> rootedCallbacks = new();
+        private static readonly object rootLock = new();
+
+        private static void RootCallback(WndProcDelegate proc)
+        {
+            lock (rootLock)
+                rootedCallbacks.Add(proc);
+        }
+
+        private static void UnrootCallback(WndProcDelegate proc)
+        {
+            lock (rootLock)
+                rootedCallbacks.Remove(proc);
+        }
+
         private readonly Thread messageThread;
         private volatile bool running;
         private volatile uint threadId;
@@ -76,6 +108,13 @@ namespace LiveCaptionsTranslator.utils
         {
             if (running)
                 return true;
+
+            // A thread can only be started once. After Stop() the
+            // instance cannot be restarted, so the caller gets a clear
+            // "false" instead of an exception.
+            if (!messageThread.IsAlive && messageThread.ThreadState != ThreadState.Unstarted)
+                return false;
+
             running = true;
             messageThread.Start();
             // Give the thread a moment to create the window and register.
@@ -90,6 +129,11 @@ namespace LiveCaptionsTranslator.utils
             running = false;
             if (threadId != 0)
                 PostThreadMessage(threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+
+            // Wait for the message loop to end, so the hotkey is
+            // unregistered before the caller continues.
+            if (messageThread.IsAlive)
+                messageThread.Join(1000);
         }
 
         private void MessageLoop()
@@ -107,31 +151,53 @@ namespace LiveCaptionsTranslator.utils
         private void RunMessageLoop()
         {
             threadId = GetCurrentThreadId();
-            IntPtr hwnd = CreateMessageOnlyWindow(callback);
 
-            // ID_HOTKEY = 1: any id works as long as it is unique in the
-            // process.
-            registered = RegisterHotKey(hwnd, 1, modifiers | MOD_NOREPEAT, virtualKey);
-            Log(registered
-                ? "GlobalHotkey: registered Ctrl+Alt+D"
-                : "GlobalHotkey: RegisterHotKey failed, error " + Marshal.GetLastWin32Error());
-
-            while (running)
+            // Root the window procedure for as long as the window
+            // exists: Windows calls it while the window is destroyed.
+            RootCallback(callback);
+            try
             {
-                Msg msg = default;
-                int result = GetMessage(ref msg, IntPtr.Zero, 0, 0);
-                if (result <= 0)
-                    break;
-                TranslateMessage(ref msg);
-                DispatchMessage(ref msg);
-            }
+                IntPtr hwnd = CreateMessageOnlyWindow(callback);
 
-            if (registered)
-            {
-                UnregisterHotKey(hwnd, 1);
-                registered = false;
+                if (hwnd == IntPtr.Zero)
+                {
+                    Log("GlobalHotkey: failed to create the message window");
+                    return;
+                }
+
+                // ID_HOTKEY = 1: any id works as long as it is unique in the
+                // process.
+                registered = RegisterHotKey(hwnd, 1, modifiers | MOD_NOREPEAT, virtualKey);
+                Log(registered
+                    ? "GlobalHotkey: registered Ctrl+Alt+D"
+                    : "GlobalHotkey: RegisterHotKey failed, error " + Marshal.GetLastWin32Error());
+
+                try
+                {
+                    while (running)
+                    {
+                        Msg msg = default;
+                        int result = GetMessage(ref msg, IntPtr.Zero, 0, 0);
+                        if (result <= 0)
+                            break;
+                        TranslateMessage(ref msg);
+                        DispatchMessage(ref msg);
+                    }
+                }
+                finally
+                {
+                    if (registered)
+                    {
+                        UnregisterHotKey(hwnd, 1);
+                        registered = false;
+                    }
+                    DestroyWindow(hwnd);
+                }
             }
-            DestroyWindow(hwnd);
+            finally
+            {
+                UnrootCallback(callback);
+            }
         }
 
         private IntPtr WndProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam)
@@ -230,23 +296,37 @@ namespace LiveCaptionsTranslator.utils
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr GetModuleHandle(string? lpModuleName);
 
+        /// <summary>
+        /// Creates the message-only window that receives the hotkey
+        /// messages.
+        ///
+        /// The window class name has to be unique per instance. A window
+        /// class is registered globally for the lifetime of the process,
+        /// and RegisterClassEx fails with ERROR_CLASS_ALREADY_EXISTS for
+        /// a name that is already in use. Accepting that failure would
+        /// make the new window use the *old* class, whose window
+        /// procedure belongs to a different instance - and Windows would
+        /// then call into an instance that may already be gone.
+        /// </summary>
         private static IntPtr CreateMessageOnlyWindow(WndProcDelegate proc)
         {
+            string className = "NowGlobalHotkey_" + Guid.NewGuid().ToString("N");
+
             WNDCLASSEX wc = new();
             wc.cbSize = Marshal.SizeOf<WNDCLASSEX>();
             wc.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc);
             wc.hInstance = GetModuleHandle(null);
-            wc.lpszClassName = "NowGlobalHotkey";
+            wc.lpszClassName = className;
 
             if (RegisterClassEx(ref wc) == 0)
             {
                 int err = Marshal.GetLastWin32Error();
-                if (err != 1410)   // ERROR_CLASS_ALREADY_EXISTS
-                    return IntPtr.Zero;
+                Log("GlobalHotkey: RegisterClassEx failed, error " + err);
+                return IntPtr.Zero;
             }
 
             return CreateWindowEx(
-                0, "NowGlobalHotkey", null, 0,
+                0, className, null, 0,
                 0, 0, 0, 0,
                 new IntPtr(-3),   // HWND_MESSAGE
                 IntPtr.Zero, GetModuleHandle(null), IntPtr.Zero);

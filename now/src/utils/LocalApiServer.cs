@@ -73,6 +73,79 @@ namespace LiveCaptionsTranslator.utils
         /// <summary>Raised when /input is requested (text entered by the user).</summary>
         public event Func<Task<string?>>? InputRequested;
 
+        /// <summary>
+        /// The token that a request must carry.
+        ///
+        /// The server listens on the loopback interface, but every
+        /// process on the machine - and every web page in the browser,
+        /// through DNS rebinding - can reach it. Without a token the
+        /// /translate endpoint would let anyone spend the user's paid
+        /// API quota, and /config could open windows in the user's face.
+        ///
+        /// The token is generated once per run and printed in the log, so
+        /// the user can put it into the calling tool.
+        /// </summary>
+        public string AccessToken { get; private set; } = "";
+
+        /// <summary>
+        /// The header the token is read from. A custom header is used
+        /// because the "Authorization" header has a well-defined meaning
+        /// that other tooling would misinterpret.
+        /// </summary>
+        public const string TokenHeader = "X-Now-Token";
+
+        /// <summary>
+        /// The largest request body the server accepts.
+        ///
+        /// The body was read into a string without any limit before, so
+        /// a local process - or a web page that reached the server
+        /// through DNS rebinding - could make the application allocate
+        /// an arbitrary amount of memory.
+        /// </summary>
+        public const int MaxRequestBodyBytes = 1 * 1024 * 1024;   // 1 MB
+
+        /// <summary>
+        /// The paths the server answers on.
+        ///
+        /// The list is used to tell an unknown path apart from an
+        /// unauthorised request.
+        /// </summary>
+        private static readonly HashSet<string> KnownPaths = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "/",
+            "/translate",
+            "/health",
+            "/state",
+            "/config",
+            "/selection",
+            "/input",
+            "/live",
+        };
+
+        /// <summary>
+        /// Checks the token of an incoming request.
+        ///
+        /// The read-only endpoints (health, state) are exempt: they
+        /// expose nothing that is not already visible on screen.
+        /// </summary>
+        private bool IsAuthorized(HttpListenerRequest request, string path)
+        {
+            if (path is "/health")
+                return true;
+
+            if (string.IsNullOrEmpty(AccessToken))
+                return true;
+
+            // The token is only accepted in the header. Accepting it in
+            // the query string would put it into every proxy log, into
+            // the browser history and into the referrer header of every
+            // request that follows.
+            string? token = request.Headers[TokenHeader];
+
+            return !string.IsNullOrEmpty(token)
+                && string.Equals(token, AccessToken, StringComparison.Ordinal);
+        }
+
         public int Port { get; private set; } = DefaultPort;
 
         public bool IsRunning { get; private set; }
@@ -85,6 +158,10 @@ namespace LiveCaptionsTranslator.utils
         {
             if (IsRunning)
                 return true;
+
+            // A fresh token for every run.
+            AccessToken = Convert.ToHexString(
+                System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
             for (int attempt = 0; attempt < 20; attempt++)
             {
@@ -188,11 +265,17 @@ namespace LiveCaptionsTranslator.utils
 
                 // Handle each request on its own thread so that a slow
                 // translation never blocks the next call.
-                ThreadPool.QueueUserWorkItem(_ => HandleRequest(context));
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    // The result is observed, so an exception that escapes
+                    // the handler cannot become an unobserved task
+                    // exception.
+                    _ = HandleRequest(context);
+                });
             }
         }
 
-        private async void HandleRequest(HttpListenerContext context)
+        private async Task HandleRequest(HttpListenerContext context)
         {
             try
             {
@@ -200,6 +283,35 @@ namespace LiveCaptionsTranslator.utils
                 if (path.Length == 0)
                     path = "/";
                 Log("api: " + context.Request.HttpMethod + " " + path);
+
+                // An unknown path is answered with 404 before the token is
+                // checked: the answer must not depend on whether the
+                // caller is authorised, otherwise the error codes would
+                // leak which paths exist.
+                if (!KnownPaths.Contains(path))
+                {
+                    await WriteText(context, 404, "not found");
+                    return;
+                }
+
+                // The body is limited before the token is checked, so that
+                // an unauthorised caller cannot make the server allocate
+                // an arbitrary amount of memory.
+                if (context.Request.HasEntityBody &&
+                    context.Request.ContentLength64 > MaxRequestBodyBytes)
+                {
+                    Log("api: request body too large");
+                    await WriteText(context, 413, "request body too large");
+                    return;
+                }
+
+                if (!IsAuthorized(context.Request, path))
+                {
+                    Log("api: unauthorized request for " + path);
+                    await WriteText(context, 401,
+                        "unauthorized: send the token in the " + TokenHeader + " header");
+                    return;
+                }
 
                 switch (path)
                 {
@@ -260,7 +372,13 @@ namespace LiveCaptionsTranslator.utils
                         using (var reader = new StreamReader(context.Request.InputStream,
                                    context.Request.ContentEncoding ?? Encoding.UTF8))
                         {
-                            body = await reader.ReadToEndAsync();
+                            body = await ReadBodyAsync(reader);
+                        }
+
+                        if (body == null)
+                        {
+                            await WriteText(context, 413, "request body too large");
+                            break;
                         }
 
                         if (string.IsNullOrWhiteSpace(body))
@@ -287,7 +405,13 @@ namespace LiveCaptionsTranslator.utils
                         using (var reader = new StreamReader(context.Request.InputStream,
                                    context.Request.ContentEncoding ?? Encoding.UTF8))
                         {
-                            body = await reader.ReadToEndAsync();
+                            body = await ReadBodyAsync(reader);
+                        }
+
+                        if (body == null)
+                        {
+                            await WriteText(context, 413, "request body too large");
+                            break;
                         }
 
                         if (string.IsNullOrWhiteSpace(body))
@@ -318,6 +442,31 @@ namespace LiveCaptionsTranslator.utils
                     // The client may have disconnected.
                 }
             }
+        }
+
+        /// <summary>
+        /// Reads the request body, but never more than
+        /// <see cref="MaxRequestBodyBytes"/>.
+        ///
+        /// The Content-Length header is not trusted: a client can send a
+        /// chunked body without one. The limit is therefore enforced
+        /// while reading as well.
+        /// </summary>
+        /// <returns>The body, or null when it was too large.</returns>
+        private static async Task<string?> ReadBodyAsync(StreamReader reader)
+        {
+            char[] buffer = new char[8192];
+            var builder = new StringBuilder();
+
+            int read;
+            while ((read = await reader.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                if (builder.Length + read > MaxRequestBodyBytes)
+                    return null;
+                builder.Append(buffer, 0, read);
+            }
+
+            return builder.ToString();
         }
 
         private async Task<string> TranslateAsync(string text)
