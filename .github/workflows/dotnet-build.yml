@@ -3,18 +3,9 @@ name: CI/CD Pipeline
 on:
   push:
     branches:
-      - "*"
+      - "**"
     tags:
       - "v*"
-    paths:
-      # The workflow file itself lives under "now/", so the filter has to
-      # point there as well. With the wrong prefix a change to the
-      # workflow would not trigger a run.
-      - "now/src/**"
-      - "now/Properties/**"
-      - "now/*.csproj"
-      - "now/.github/workflows/**"
-      - "tests/**"
   pull_request:
   workflow_dispatch:
 
