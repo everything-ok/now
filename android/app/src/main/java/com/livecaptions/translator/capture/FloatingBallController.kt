@@ -194,12 +194,16 @@ class FloatingBallController(
             return
         }
 
-        val rect = Rect()
-        val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Rect>>()
-        collectTextNodes(root, rect, candidates, depth = 0)
-
-        if (candidates.isEmpty()) {
-            Log.w(TAG, "no text node under point")
+        // The text is read while the node is still alive.
+        //
+        // The nodes cannot be kept until after the walk: the walk
+        // recycles every child it visits, and a recycled node no longer
+        // carries its text. Storing the nodes and reading them later
+        // therefore returned nothing at all on the Android versions
+        // where recycle() actually does something.
+        val candidates = mutableListOf<Pair<String, Rect>>()
+        collectTextNodes(root, x.toInt(), y.toInt(), candidates, depth = 0)
+        if (candidates.isEmpty()) {            Log.w(TAG, "no text node under point")
             return
         }
 
@@ -207,8 +211,7 @@ class FloatingBallController(
         val best = candidates.minByOrNull { it.second.width() * it.second.height() }
         if (best == null) return
 
-        val text = best.first.text?.toString()?.trim().orEmpty()
-        best.first.recycle()
+        val text = best.first.trim()
 
         if (text.isEmpty()) {
             Log.w(TAG, "node has no text")
@@ -221,24 +224,35 @@ class FloatingBallController(
 
     private fun collectTextNodes(
         node: AccessibilityNodeInfo,
-        rect: Rect,
-        out: MutableList<Pair<AccessibilityNodeInfo, Rect>>,
+        pointX: Int,
+        pointY: Int,
+        out: MutableList<Pair<String, Rect>>,
         depth: Int
     ) {
         if (depth > 10 || out.size > 200) return
 
+        // A fresh rect per node: the bounds are read into it and then
+        // copied into the result list.
+        val rect = Rect()
         node.getBoundsInScreen(rect)
-        if (rect.contains(0, 0) && rect.width() > 0 && rect.height() > 0) {
+        // The node must actually contain the touch point. The previous
+        // code tested rect.contains(0, 0), which is true for every node
+        // that starts at the screen origin and false for every node
+        // that does not - so the ball translated a random word instead
+        // of the word under the finger.
+        if (rect.contains(pointX, pointY) && rect.width() > 0 && rect.height() > 0) {
             val t = node.text?.toString()
             if (!t.isNullOrBlank() && t.length <= 300) {
                 // Copy the rect: the node's own rect is reused by the walk.
-                out.add(Pair(node, Rect(rect)))
+                // The text is copied as well, because the node is
+                // recycled as soon as the walk moves on.
+                out.add(Pair(t, Rect(rect)))
             }
         }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectTextNodes(child, rect, out, depth + 1)
+            collectTextNodes(child, pointX, pointY, out, depth + 1)
             child.recycle()
             if (out.size > 200) break
         }

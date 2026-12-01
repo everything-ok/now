@@ -39,6 +39,14 @@ android {
             useLegacyPackaging = false
         }
     }
+    testOptions {
+        unitTests {
+            // The helpers under test are pure functions, but the ones
+            // that touch the Android framework need a default value
+            // instead of an exception.
+            returnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -51,4 +59,5 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.4'
+    testImplementation 'junit:junit:4.13.2'
 }

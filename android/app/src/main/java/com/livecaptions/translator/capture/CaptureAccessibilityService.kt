@@ -2,8 +2,6 @@ package com.livecaptions.translator.capture
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -54,9 +53,35 @@ class CaptureAccessibilityService : AccessibilityService() {
         var lastCapturedLine: String = ""
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingRunnable: Runnable? = null
+    /**
+     * The scope of the capture work.
+     *
+     * The dispatcher is limited to a single thread: the capture reads
+     * the screen and updates the extraction state, and that state has
+     * to be seen in the same order by every run. With the default
+     * dispatcher two traversals could run at the same time.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    /**
+     * The pending capture run.
+     *
+     * A new event cancels the previous run, so only the latest state of
+     * the screen is read.
+     */
+    private var pendingJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Guards the incremental extraction state.
+     *
+     * The traversal runs on a background dispatcher, and the extraction
+     * state (the last blob, the seen lines and the aggregator) must not
+     * be touched by two traversals at the same time: they would
+     * interleave and the new text would be detected twice or not at
+     * all. The lock is only held while the state is read and written,
+     * never while the tree is walked.
+     */
+    private val stateLock = Any()
 
     // Incremental extraction state
     private var baselineTaken = false
@@ -65,7 +90,27 @@ class CaptureAccessibilityService : AccessibilityService() {
     private val seenSet = HashSet<String>()
     private val aggregator = CaptureAggregator()
 
-    private var db: HistoryDbHelper? = null
+    /**
+     * The database helper, created on first use.
+     *
+     * The helper is a single instance for the whole life of the
+     * service: SQLiteOpenHelper keeps a connection open, so creating a
+     * new one for every write would leak a connection each time. The
+     * field is volatile because the writes happen on the background
+     * dispatcher while the service itself lives on the main thread.
+     */
+    @Volatile
+    private var dbHelper: HistoryDbHelper? = null
+
+    private fun database(): HistoryDbHelper {
+        dbHelper?.let { return it }
+        synchronized(this) {
+            dbHelper?.let { return it }
+            val created = HistoryDbHelper(applicationContext)
+            dbHelper = created
+            return created
+        }
+    }
 
     private var floatingBall: FloatingBallController? = null
 
@@ -75,8 +120,10 @@ class CaptureAccessibilityService : AccessibilityService() {
         // initialized for the translation client and history writer.
         com.livecaptions.translator.AppPrefs.init(applicationContext)
         running = true
-        baselineTaken = false
-        aggregator.reset()
+        synchronized(stateLock) {
+            baselineTaken = false
+            aggregator.reset()
+        }
         applyFloatingBall()
         Log.i(TAG, "Service connected - screen text capture active")
     }
@@ -123,6 +170,15 @@ class CaptureAccessibilityService : AccessibilityService() {
         floatingBall?.hide()
         floatingBall = null
         scope.cancel()
+        // The database helper keeps a connection open; it has to be
+        // closed, otherwise the connection leaks every time the
+        // accessibility service is restarted.
+        try {
+            dbHelper?.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "history db close failed: ${e.message}")
+        }
+        dbHelper = null
         super.onDestroy()
     }
 
@@ -151,12 +207,17 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
 
         // Debounce bursty content-changed events (lists fire many per second).
-        pendingRunnable?.let { mainHandler.removeCallbacks(it) }
-        val r = Runnable { processWindow() }
-        pendingRunnable = r
-        mainHandler.postDelayed(r, 450)
+        //
+        // The tree traversal is done on a background thread: it walks the
+        // whole node hierarchy of the foreground app, which on a long
+        // chat or a document takes long enough to stall the UI thread
+        // and make the app that is being captured feel sluggish.
+        pendingJob?.cancel()
+        pendingJob = scope.launch {
+            delay(450)
+            processWindow()
+        }
     }
-
     /**
      * Handles the user selecting text inside any app.
      *
@@ -220,14 +281,21 @@ class CaptureAccessibilityService : AccessibilityService() {
             }
 
             try {
-                db ?: HistoryDbHelper(applicationContext).also { db = it }
-                db?.insert(prepared, result, com.livecaptions.translator.AppPrefs.engine)
+                database().insert(prepared, result, com.livecaptions.translator.AppPrefs.engine)
             } catch (e: Exception) {
                 Log.w(TAG, "history insert failed: ${e.message}")
             }
         }
     }
 
+    /**
+     * Reads the current screen and emits the text that appeared since
+     * the last run.
+     *
+     * The walk of the accessibility tree happens outside the lock, so
+     * that a slow tree does not block the state. Only the comparison
+     * with the previous state and the update of that state are guarded.
+     */
     private fun processWindow() {
         val root = rootInActiveWindow ?: return
 
@@ -242,40 +310,59 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
         val clipped = if (normalized.length > 2500) normalized.substring(normalized.length - 2500) else normalized
 
-        if (!baselineTaken) {
-            // First observation after enabling: mark everything as seen,
-            // translate nothing (avoids flooding with existing screen text).
-            baselineTaken = true
-            lastBlob = clipped
-            for (line in splitLines(clipped)) rememberLine(line)
-            return
-        }
-
-        if (clipped == lastBlob) {
-            flushAggregatorIfIdle()
-            return
-        }
-
+        // The whole state update is guarded: two traversals that ran at
+        // the same time would otherwise compare against the same
+        // previous blob and emit the same new text twice.
         val newLines = mutableListOf<String>()
-        if (clipped.length > lastBlob.length && clipped.startsWith(lastBlob)) {
-            // Growing text: emit only the appended part.
-            newLines.addAll(splitLines(clipped.substring(lastBlob.length).trim()))
-        } else {
-            // Arbitrary edit: fall back to line-level new detection.
-            for (line in splitLines(clipped)) {
-                if (line !in seenSet) newLines.add(line)
+        synchronized(stateLock) {
+            if (!baselineTaken) {
+                // First observation after enabling: mark everything as
+                // seen, translate nothing (avoids flooding with existing
+                // screen text).
+                baselineTaken = true
+                lastBlob = clipped
+                for (line in splitLines(clipped)) rememberLine(line)
+                return
+            }
+
+            if (clipped == lastBlob) {
+                flushAggregatorIfIdle()
+                return
+            }
+
+            if (clipped.length > lastBlob.length && clipped.startsWith(lastBlob)) {
+                // Growing text: emit only the appended part.
+                newLines.addAll(splitLines(clipped.substring(lastBlob.length).trim()))
+            } else {
+                // Arbitrary edit: fall back to line-level new detection.
+                for (line in splitLines(clipped)) {
+                    if (line !in seenSet) newLines.add(line)
+                }
+            }
+            lastBlob = clipped
+
+            for (line in newLines) {
+                rememberLine(line)
             }
         }
-        lastBlob = clipped
 
+        // The emission happens outside the lock: it starts a
+        // translation, and the lock must not be held that long.
         for (line in newLines) {
-            rememberLine(line)
             emitLine(line)
         }
     }
 
+    /**
+     * Emits the buffered sentence when the capture has been idle for a
+     * while.
+     *
+     * The aggregator is not thread safe, so the call is guarded. The
+     * publication happens outside the lock.
+     */
     private fun flushAggregatorIfIdle() {
-        aggregator.flushIfIdle()?.let { publish(it) }
+        val ready = synchronized(stateLock) { aggregator.flushIfIdle() } ?: return
+        publish(ready)
     }
 
     private fun splitLines(text: String): List<String> =
@@ -303,7 +390,9 @@ class CaptureAccessibilityService : AccessibilityService() {
         if (line.length < 3 || line.all { it.isDigit() || it == '.' || it == ',' }) return
         if (CodeFilter.isCode(line)) return
 
-        aggregator.append(line)?.let { publish(it) }
+        // The aggregator buffers the fragments and is not thread safe.
+        val ready = synchronized(stateLock) { aggregator.append(line) } ?: return
+        publish(ready)
     }
 
     private fun publish(sentence: String) {
@@ -330,8 +419,7 @@ class CaptureAccessibilityService : AccessibilityService() {
             Log.i(TAG, "translated: $sentence -> $result")
             TranslatorBus.postFinal(sentence, result)
             try {
-                db ?: HistoryDbHelper(applicationContext).also { db = it }
-                db?.insert(sentence, result, com.livecaptions.translator.AppPrefs.engine)
+                database().insert(sentence, result, com.livecaptions.translator.AppPrefs.engine)
             } catch (e: Exception) {
                 Log.w(TAG, "history insert failed: ${e.message}")
             }

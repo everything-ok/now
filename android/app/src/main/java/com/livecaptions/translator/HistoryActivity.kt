@@ -80,6 +80,15 @@ class HistoryActivity : AppCompatActivity() {
         reload()
     }
 
+    override fun onDestroy() {
+        // The helper keeps a database connection open. Without closing it
+        // every visit to the history screen would leak one connection.
+        if (::db.isInitialized) {
+            db.close()
+        }
+        super.onDestroy()
+    }
+
     private fun reload() {
         entries = db.queryAll()
         adapter.notifyDataSetChanged()
@@ -92,7 +101,11 @@ class HistoryActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use { os ->
                 OutputStreamWriter(os, Charset.forName("UTF-8")).use { w ->
                     // UTF-8 BOM so Excel opens Chinese text correctly.
-                    w.write("﻿")
+                    //
+                    // The BOM is written as an escape sequence: a literal
+                    // U+FEFF inside the source file is a byte order mark
+                    // in the middle of the file, which some tools strip.
+                    w.write("\uFEFF")
                     w.write("time,engine,source,translated\r\n")
                     for (e in entries.asReversed()) {
                         w.write("${csv(e.timeMsString())},${csv(e.engine)},${csv(e.source)},${csv(e.translated)}\r\n")

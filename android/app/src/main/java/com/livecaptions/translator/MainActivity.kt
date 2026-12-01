@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.livecaptions.translator.asr.PartialTranslationGate
 import com.livecaptions.translator.asr.SherpaAsrEngine
 import com.livecaptions.translator.capture.CaptureAccessibilityService
 import com.livecaptions.translator.databinding.ActivityMainBinding
@@ -35,6 +36,18 @@ class MainActivity : AppCompatActivity() {
     private var engine: SherpaAsrEngine? = null
     private var translateJob: Job? = null
     private var listening = false
+
+    /**
+     * The gate that decides when the in-progress hypothesis is translated.
+     *
+     * The recognizer reports a new hypothesis several times per second.
+     * Translating every one of them would flood the engine, so the
+     * translations are throttled and only the newest hypothesis is sent.
+     */
+    private val partialGate = PartialTranslationGate()
+
+    /** The hypothesis that is currently being translated. */
+    private var partialInFlight = ""
 
     /** Receiver that shows the text currently captured from the screen. */
     private var captureReceiver: BroadcastReceiver? = null
@@ -219,13 +232,52 @@ class MainActivity : AppCompatActivity() {
             return
         }
         TranslatorBus.reset()
+        partialGate.reset()
         e.start(
-            onPartial = { partial -> TranslatorBus.partialSource.value = partial },
-            onFinal = { final -> enqueueTranslation(final) }
+            onPartial = { partial ->
+                TranslatorBus.partialSource.value = partial
+                // The hypothesis is translated while the user is still
+                // speaking, so the translation appears on the screen
+                // instead of only after the sentence ended.
+                offerPartialTranslation(partial)
+            },
+            onFinal = { final ->
+                // The final sentence takes over the display: the partial
+                // translation that may still be in flight has to be
+                // dropped, or it would overwrite the final one.
+                partialGate.reset()
+                enqueueTranslation(final)
+            }
         )
         listening = true
         binding.startStopButton.setText(R.string.stop_listening)
         binding.statusText.text = ""
+    }
+
+    /**
+     * Translates the in-progress hypothesis.
+     *
+     * The gate throttles the requests: the recognizer produces a new
+     * hypothesis every 60-100 ms, and translating that often would queue
+     * more requests than the engine could answer.
+     */
+    private fun offerPartialTranslation(partial: String) {
+        if (!partialGate.offer(partial, System.currentTimeMillis())) return
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val text = partialGate.take()
+            if (text.isEmpty()) return@launch
+
+            val result = TranslationClient.translate(text)
+
+            // The recognizer may have moved on while the request was
+            // running: the translation of an outdated hypothesis must not
+            // overwrite the newer one.
+            if (!partialGate.isCurrent(text)) return@launch
+            if (result.isEmpty()) return@launch
+
+            TranslatorBus.currentTranslation.value = result
+        }
     }
 
     private fun stopListening() {
@@ -310,5 +362,10 @@ class MainActivity : AppCompatActivity() {
             try { unregisterReceiver(it) } catch (e: Exception) { /* ignore */ }
         }
         captureReceiver = null
+        // The helper keeps a database connection open. Without closing it
+        // every rotation of the screen would leak one connection.
+        if (::db.isInitialized) {
+            db.close()
+        }
     }
 }

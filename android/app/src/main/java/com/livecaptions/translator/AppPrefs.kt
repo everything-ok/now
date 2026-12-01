@@ -2,6 +2,7 @@ package com.livecaptions.translator
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.livecaptions.translator.BuildConfig
 
 /**
  * Central settings store backed by SharedPreferences.
@@ -149,7 +150,16 @@ object AppPrefs {
         return true
     }
 
-    private fun thisPackageName(): String = "com.livecaptions.translator"
+    /**
+     * The application id of this app.
+     *
+     * The id comes from the manifest (BuildConfig), not from the source
+     * package name: the application id and the namespace are independent
+     * in Gradle ("com.now.translator" vs "com.livecaptions.translator"),
+     * and hardcoding either of them makes the "do not capture our own UI"
+     * check silently stop working.
+     */
+    private fun thisPackageName(): String = BuildConfig.APPLICATION_ID
 
     var promptTemplate: String
         get() = string(

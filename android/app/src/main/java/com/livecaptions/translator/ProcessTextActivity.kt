@@ -30,8 +30,19 @@ import kotlinx.coroutines.launch
  */
 class ProcessTextActivity : ComponentActivity() {
 
+    companion object {
+        /** The longest text that is sent to the translation service. */
+        const val MAX_TEXT_LENGTH = 5000
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // The preferences must be initialised before they are read. This
+        // activity is started by the system from the text selection menu,
+        // so the initialisation cannot be assumed to have happened in
+        // MainActivity.
+        AppPrefs.init(applicationContext)
 
         val selected = extractSelectedText(intent)
         if (selected.isNullOrBlank()) {
@@ -47,13 +58,21 @@ class ProcessTextActivity : ComponentActivity() {
             return
         }
 
-        showResult("…", prepared)
+        // A malicious or a buggy app could put a huge amount of text
+        // into the intent. The text is sent to the translation service
+        // and shown on the screen, so it has to be limited.
+        val limited = prepared.take(MAX_TEXT_LENGTH)
+
+        showResult("…", limited)
 
         lifecycleScope.launch(Dispatchers.IO) {
-            val result = TranslationClient.translate(prepared)
+            val result = TranslationClient.translate(limited)
             runOnUiThread {
-                showResult(result, prepared)
-                persist(prepared, result)
+                // The activity may have been closed while the
+                // translation was running.
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                showResult(result, limited)
+                persist(limited, result)
             }
         }
     }
@@ -118,8 +137,14 @@ class ProcessTextActivity : ComponentActivity() {
 
     private fun persist(source: String, translated: String) {
         try {
+            // The helper keeps a connection open, so it has to be
+            // closed again. It is created for the single write.
             val db = HistoryDbHelper(this)
-            db.insert(source, translated, AppPrefs.engine)
+            try {
+                db.insert(source, translated, AppPrefs.engine)
+            } finally {
+                db.close()
+            }
         } catch (e: Exception) {
             // History is best-effort.
         }

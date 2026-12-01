@@ -31,8 +31,33 @@ class SherpaAsrEngine(private val context: Context) {
         const val SAMPLE_RATE = 16000
         const val MODEL_DIR = "asr-model"
 
-        // Endpoint rule 2: decoded non-silence followed by >= 1.4 s of silence.
-        const val ENDPOINT_TRAILING_SILENCE = 1.4f
+        // Endpoint rule 2: decoded non-silence followed by >= 0.6 s of silence.
+        //
+        // The old value was 1.4 s. That is long enough for the recognizer
+        // to keep revising the words it had already produced while it
+        // waited for the silence, so the sentence that came out was often
+        // already wrong. 0.6 s is short enough that the words are still
+        // in the buffer when the sentence is closed.
+        const val ENDPOINT_TRAILING_SILENCE = 0.6f
+
+        // Rule 3 is the safety net for a speaker who never pauses: it
+        // closes the sentence after 12 s so that a long monologue does
+        // not turn into one unusable sentence.
+        const val ENDPOINT_MAX_UTTERANCE = 12f
+
+        // The minimum time between two translations of the in-progress
+        // hypothesis. The recognizer reports a new hypothesis every
+        // 60-100 ms; translating that often would flood the engine.
+        const val PARTIAL_TRANSLATION_INTERVAL_MS = 700L
+
+        /** Below this RMS the block is the noise floor and is left alone. */
+        private const val MIN_AUDIBLE_RMS = 0.002f
+
+        /** The RMS level the models were trained on. */
+        private const val TARGET_RMS = 0.06f
+
+        /** The largest gain that is applied to a block. */
+        private const val MAX_GAIN = 8.0f
     }
 
     @Volatile
@@ -142,10 +167,23 @@ class SherpaAsrEngine(private val context: Context) {
                         mustContainNonSilence = true,
                         minTrailingSilence = ENDPOINT_TRAILING_SILENCE,
                         minUtteranceLength = 0.0f
+                    ),
+                    rule3 = EndpointRule(
+                        mustContainNonSilence = false,
+                        minTrailingSilence = 0.0f,
+                        minUtteranceLength = ENDPOINT_MAX_UTTERANCE
                     )
                 ),
                 enableEndpoint = true,
-                decodingMethod = "greedy_search"
+                // Beam search instead of greedy search.
+                //
+                // Greedy search takes the best hypothesis at every step
+                // and cannot recover from an early mistake. The beam
+                // search keeps several candidates and picks the best
+                // overall one, which is measurably more accurate on
+                // noisy or accented speech.
+                decodingMethod = "modified_beam_search",
+                maxActivePaths = 4
             )
             recognizer = OnlineRecognizer(context.assets, config)
             isReady = true
@@ -178,11 +216,18 @@ class SherpaAsrEngine(private val context: Context) {
 
                 val floats = FloatArray(n)
                 for (i in 0 until n) floats[i] = pcm[i] / 32768.0f
+                normalize(floats)
                 stream.acceptWaveform(floats, SAMPLE_RATE)
 
                 while (rec.isReady(stream)) {
                     rec.decode(stream)
                 }
+
+                // The endpoint has to be checked before the result is
+                // read: otherwise the sentence is taken from a result
+                // that is one decoding step behind, and the last words
+                // of the utterance are missing from it.
+                val endpoint = rec.isEndpoint(stream)
 
                 val text = rec.getResult(stream).text.trim()
                 if (text != lastPartial) {
@@ -190,7 +235,7 @@ class SherpaAsrEngine(private val context: Context) {
                     onPartial?.invoke(text)
                 }
 
-                if (rec.isEndpoint(stream)) {
+                if (endpoint) {
                     if (lastPartial.isNotEmpty()) {
                         Log.i(TAG, "endpoint fired, final: $lastPartial")
                         onFinal?.invoke(lastPartial)
@@ -206,6 +251,43 @@ class SherpaAsrEngine(private val context: Context) {
             Log.e(TAG, "audioLoop crashed", e)
         } finally {
             stream.release()
+        }
+    }
+
+    /**
+     * Raises the level of a quiet microphone signal to the level the
+     * recognizer was trained on.
+     *
+     * The zipformer models expect a signal around a normal speaking
+     * level. A microphone that is turned down, or a quiet speaker,
+     * delivers samples that are an order of magnitude too small. The
+     * recognizer then has almost no signal to work with and produces
+     * garbled text - which looks exactly like an accuracy problem, but
+     * is not one.
+     *
+     * The gain is computed per block and limited, so a loud signal is
+     * not amplified into clipping. A block that is essentially silent is
+     * left alone: amplifying the noise floor would only make the
+     * recognizer hallucinate.
+     */
+    private fun normalize(samples: FloatArray) {
+        if (samples.isEmpty()) return
+
+        var sumSquares = 0.0
+        for (s in samples) sumSquares += (s * s).toDouble()
+        val rms = kotlin.math.sqrt(sumSquares / samples.size)
+
+        // Below this level there is no speech to amplify - it is the
+        // noise floor.
+        if (rms < MIN_AUDIBLE_RMS) return
+
+        val gain = (TARGET_RMS.toDouble() / rms).coerceIn(1.0, MAX_GAIN.toDouble()).toFloat()
+        if (gain <= 1.001f) return
+
+        for (i in samples.indices) {
+            // Clipping is worse than a quiet signal: it turns the peaks
+            // into a square wave, which the recognizer reads as noise.
+            samples[i] = (samples[i] * gain).coerceIn(-1.0f, 1.0f)
         }
     }
 }

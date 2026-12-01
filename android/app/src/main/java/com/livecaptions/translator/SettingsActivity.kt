@@ -16,6 +16,11 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The preferences must be initialised before they are read. This
+        // activity can be started on its own (e.g. when the process was
+        // recreated by the system), so the initialisation cannot be
+        // assumed to have happened in MainActivity.
+        AppPrefs.init(applicationContext)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 

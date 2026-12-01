@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -54,9 +55,32 @@ class OverlayService : Service() {
         Log.i(TAG, "OverlayService created")
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        startForeground(
-            NOTIFICATION_ID, buildNotification()
-        )
+        // The preferences must be initialised before they are read. This
+        // service can be started on its own (e.g. by the system after the
+        // process was killed), so the initialisation cannot be assumed to
+        // have happened in MainActivity.
+        AppPrefs.init(applicationContext)
+
+        // The service type has to be passed explicitly on Android 14 and
+        // above: the type from the manifest is not applied automatically
+        // any more, and a missing type makes startForeground() throw.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID, buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+        } catch (e: Exception) {
+            // A SecurityException here means the foreground service type
+            // is not permitted. The overlay cannot run without the
+            // service, so the failure is reported instead of crashing.
+            Log.e(TAG, "startForeground failed: ${e.message}")
+            stopSelf()
+            return
+        }
 
         if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "SYSTEM_ALERT_WINDOW not granted, stopping self")
@@ -164,14 +188,22 @@ class OverlayService : Service() {
 
     private fun render(captions: List<TranslatorBus.Caption>) {
         val container = captionContainer ?: return
-        container.removeAllViews()
-        textViews.clear()
         val maxLines = AppPrefs.overlayLines.coerceIn(1, 3)
-        captions.take(maxLines).forEach { c ->
-            val tv = TextView(this)
-            tv.text = "${c.source}\n${c.translated}"
-            tv.textSize = 14f
-            tv.setTextColor(0xFFFFFFFF.toInt())
+        val visible = captions.take(maxLines)
+
+        // The existing views are reused instead of being recreated: the
+        // overlay is updated on every new caption, and creating a new
+        // TextView for each line on each update allocates constantly and
+        // makes the overlay flicker.
+        while (textViews.size > visible.size) {
+            val view = textViews.removeAt(textViews.size - 1)
+            container.removeView(view)
+        }
+        while (textViews.size < visible.size) {
+            val tv = TextView(this).apply {
+                textSize = 14f
+                setTextColor(0xFFFFFFFF.toInt())
+            }
             container.addView(
                 tv,
                 LinearLayout.LayoutParams(
@@ -181,6 +213,11 @@ class OverlayService : Service() {
             )
             textViews.add(tv)
         }
+
+        visible.forEachIndexed { index, c ->
+            textViews[index].text = "${c.source}\n${c.translated}"
+        }
+
         overlayView?.visibility =
             if (captions.isEmpty()) View.GONE else View.VISIBLE
     }
